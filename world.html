@@ -236,6 +236,7 @@
       <div class="section" id="sceneSection" hidden>
         <div class="label">3 · Your scene</div>
         <p class="note" style="margin-top:0">Build each thing with the Box, Booklet, Cards, Dice or Board buttons and tick <b>Add to scene</b> on each. Click an item to select it, then drag it to move it, or use the arrows, tilt and lift to arrange your pack shot.</p>
+        <div class="row" style="margin:0 0 8px"><button class="btn" id="undoBtn" type="button" title="Undo (Ctrl/Cmd+Z)" disabled>↶ Undo</button><button class="btn" id="redoBtn" type="button" title="Redo (Ctrl/Cmd+Shift+Z)" disabled>↷ Redo</button></div>
         <div class="seg" id="itemList" style="margin:10px 0"></div>
         <div id="itemEdit" hidden>
           <div class="row" style="flex-wrap:wrap"><button class="btn" id="itStand" type="button" title="Upright, as it would sit on a shelf">Stand up</button><button class="btn" id="itFlat" type="button" title="Lie it on its back, front face up">Lay flat</button><button class="btn" id="itSide" type="button" title="Lie it on its side">On its side</button></div>
@@ -296,7 +297,7 @@
 
 <div class="modal" id="mapModal" hidden>
   <div class="modal-box">
-    <div class="modal-head"><h2>Panels on the page</h2><div class="seg" id="mapTabs"></div><button class="btn" id="mapClose" type="button">Done</button></div>
+    <div class="modal-head"><h2>Panels on the page</h2><div class="seg" id="mapTabs"></div><button class="btn" id="mapUndo" type="button" title="Undo (Ctrl/Cmd+Z)" disabled>↶ Undo</button><button class="btn" id="mapRedo" type="button" title="Redo (Ctrl/Cmd+Shift+Z)" disabled>↷ Redo</button><button class="btn" id="mapClose" type="button">Done</button></div>
     <p class="note" style="margin:0 0 10px">Each coloured box is one face of the box. Drag a box to move it, drag a corner to resize it. Boxes sit on the flat artwork as it will fold: the front in the middle and the sides around it.</p>
     <div class="map-stage" id="mapStage"><canvas id="mapCanvas"></canvas></div>
   </div>
@@ -305,6 +306,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.21"></script>
+<script type="module" src="js/world/world-app.js?v=2.22"></script>
 </body>
 </html>

@@ -41,7 +41,7 @@ async function loadFile(file, fromSlots = false) {
   if (!file) return;
   busy('Reading ' + file.name);
   try {
-    S.cache.clear(); S.name = file.name.replace(/\.pdf$/i, ''); if (!fromSlots) { S.slotFiles[S.product] = {}; S.diceFaces = null; }
+    S.cache.clear(); S.name = file.name.replace(/\.pdf$/i, ''); if (!fromSlots) { S.slotFiles[S.product] = {}; S.diceFaces = null; mapHist.undo.length = mapHist.redo.length = 0; }
     S.info = await P.openPdf(file, busy);
     detectTemplate(S.info);
     S.r = null; S.rRaw = null; await ensureRenderer();
@@ -150,6 +150,7 @@ function renderFaceTable() {
   }
 }
 $('faceTable').addEventListener('change', e => {
+  mapHist.push(JSON.stringify(S.box.faces));
   const sel = e.target.closest('select'); if (!sel) return; const id = sel.dataset.face, k = sel.dataset.k; const faces = S.box.faces;
   if (k === 'page') {
     const pi = +sel.value; if (pi < 0) { delete faces[id]; } else {
@@ -663,7 +664,7 @@ $('sceneFile').addEventListener('change', e => { openScene(e.target.files[0]); e
     if (!world.sceneMode || e.button !== 0 || e.target !== world.renderer.domElement) return;
     const node = world.pick(e); if (!node) { if (world.selected) world.select(null); return; }
     world.select(node); const gp = world.groundPoint(e); if (!gp) return;
-    drag = { node, dx: node.position.x - gp.x, dz: node.position.z - gp.z, riders: world.ridersOf(node) }; e.stopPropagation(); e.preventDefault(); stage.style.cursor = 'grabbing';
+    drag = { node, dx: node.position.x - gp.x, dz: node.position.z - gp.z, riders: world.ridersOf(node), snap: sceneSnap(), p0: node.position.clone() }; e.stopPropagation(); e.preventDefault(); stage.style.cursor = 'grabbing';
   }, true);
   window.addEventListener('pointermove', e => {
     if (!drag) return; const gp = world.groundPoint(e); if (!gp) return;
@@ -671,13 +672,48 @@ $('sceneFile').addEventListener('change', e => { openScene(e.target.files[0]); e
     n.position.x = nx; n.position.z = nz; world.settle(n); const my = n.position.y - y0; // rest on whatever is under it; things standing on it travel along
     for (const r of drag.riders) { r.position.x += mx; r.position.z += mz; r.position.y += my; world.fixShadow(r); } world.updateSel();
   });
-  window.addEventListener('pointerup', () => { if (!drag) return; drag = null; stage.style.cursor = ''; world.updateExtent(); });
+  window.addEventListener('pointerup', () => { if (!drag) return; if (drag.node.position.distanceTo(drag.p0) > 0.05) sceneHist.push(drag.snap); drag = null; stage.style.cursor = ''; world.updateExtent(); });
   window.addEventListener('keydown', e => {
     if (!world.sceneMode || !world.selected || /input|select|textarea/i.test((e.target.tagName || ''))) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { $('itDel').click(); e.preventDefault(); }
     else if (e.key === 'r' || e.key === 'R') { $('itLeft').click(); }
   });
 }
+
+/* ---------------------------------------------------------------- undo and redo */
+/* two histories: the box panels (the page editor and the panel table) and the scene (moves, turns, tilts, delete, duplicate) */
+const mkHist = (snap, restore, ui) => {
+  const h = { undo: [], redo: [], last: 0, push(state) { h.undo.push(state); if (h.undo.length > 100) h.undo.shift(); h.redo.length = 0; ui(); }, ui,
+    step(from, to) { if (!from.length) return false; to.push(snap()); restore(from.pop()); ui(); return true; } };
+  h.doUndo = () => h.step(h.undo, h.redo); h.doRedo = () => h.step(h.redo, h.undo); return h;
+};
+const mapHist = mkHist(() => JSON.stringify(S.box.faces), st => { S.box.faces = JSON.parse(st); if (!modal.hidden) drawMap(); syncSizeFromFaces(); renderFaceTable(); rebuildSoon(); }, () => {
+  for (const [u, r] of [['mapUndo', 'mapRedo']]) { $(u).disabled = !mapHist.undo.length; $(r).disabled = !mapHist.redo.length; }
+});
+$('mapUndo').addEventListener('click', () => mapHist.doUndo()); $('mapRedo').addEventListener('click', () => mapHist.doRedo());
+const sceneSnap = () => ({ items: world.items.map(n => ({ n, x: n.position.x, y: n.position.y, z: n.position.z, rx: n.rotation.x, ry: n.rotation.y, rz: n.rotation.z, lift: n.userData.lift || 0 })), slots: { ...S.slots } });
+const sceneHist = mkHist(sceneSnap, snap => {
+  const keep = new Set(snap.items.map(i => i.n));
+  for (const n of world.items) if (!keep.has(n)) world.sceneGroup.remove(n);
+  world.items = snap.items.map(i => i.n); world.select(null);
+  for (const i of snap.items) { const n = i.n; if (!n.parent) world.sceneGroup.add(n); n.position.set(i.x, i.y, i.z); n.rotation.set(i.rx, i.ry, i.rz); n.userData.lift = i.lift; n.updateMatrixWorld(true); world.fixShadow(n); }
+  S.slots = { ...snap.slots }; world.updateExtent(); world.refreshMirror(); renderItems(); sceneCount(); $('exportBtn').disabled = !world.items.length; world.renderNow();
+}, () => { $('undoBtn').disabled = !sceneHist.undo.length; $('redoBtn').disabled = !sceneHist.redo.length; });
+$('undoBtn').addEventListener('click', () => sceneHist.doUndo()); $('redoBtn').addEventListener('click', () => sceneHist.doRedo());
+/* remember the scene just before something changes it */
+const pushScene = (key) => { const now = performance.now(); if (key && sceneHist.key === key && now - sceneHist.last < 700) { sceneHist.last = now; return; } sceneHist.key = key || null; sceneHist.last = now; sceneHist.push(sceneSnap()); };
+for (const id of ['itLeft', 'itRight', 'itStand', 'itFlat', 'itSide', 'itDup', 'itDel', 'nuL', 'nuR', 'nuB', 'nuF', 'tidyBtn', 'aroundBtn']) $(id).addEventListener('click', () => pushScene(id.startsWith('nu') ? 'nudge' : null), true);
+for (const id of ['itRot', 'itTilt', 'itLean', 'itLift']) { const el = $(id); let pend = null; const start = () => { if (!pend) pend = sceneSnap(); }; el.addEventListener('pointerdown', start); el.addEventListener('keydown', start); el.addEventListener('change', () => { if (pend) { sceneHist.push(pend); pend = null; } }); }
+window.addEventListener('keydown', e => { // arrow nudges and Delete are changes too
+  if (!world.sceneMode || !world.selected || /input|select|textarea/i.test(e.target.tagName || '')) return;
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) pushScene('nudge'); else if (e.key === 'Delete' || e.key === 'Backspace' || e.key === 'r' || e.key === 'R') pushScene(null);
+}, true);
+window.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'z') return; const t = e.target, tag = (t.tagName || '').toLowerCase();
+  if (tag === 'textarea' || (tag === 'input' && !['range', 'checkbox', 'button'].includes(t.type))) return; // text boxes keep their own undo
+  const redo = e.shiftKey; const hist = !modal.hidden ? mapHist : world.sceneMode ? sceneHist : S.product === 'box' ? mapHist : null; if (!hist) return;
+  e.preventDefault(); redo ? hist.doRedo() : hist.doUndo();
+});
 
 /* ---------------------------------------------------------------- panel map editor */
 const modal = $('mapModal'); let mapPage = 0, mapScale = 1, mapDims = null;
@@ -700,14 +736,14 @@ function disp() { const cv = $('mapCanvas'); return mapScale * (cv.clientWidth /
 function placeRect(el, r) { const k = disp(), H = mapDims.height; el.style.left = r.x0 * k + 'px'; el.style.top = (H - r.y1) * k + 'px'; el.style.width = (r.x1 - r.x0) * k + 'px'; el.style.height = (r.y1 - r.y0) * k + 'px'; }
 function wireRect(el, a) {
   el.addEventListener('pointerdown', ev => {
-    ev.preventDefault(); el.setPointerCapture(ev.pointerId); const corner = ev.target.tagName === 'I' ? ev.target.className : 'move'; const k = disp(); const sx = ev.clientX, sy = ev.clientY; const r0 = { ...a.rect };
+    ev.preventDefault(); const before = JSON.stringify(S.box.faces); el.setPointerCapture(ev.pointerId); const corner = ev.target.tagName === 'I' ? ev.target.className : 'move'; const k = disp(); const sx = ev.clientX, sy = ev.clientY; const r0 = { ...a.rect };
     const mv = e => {
       const dx = (e.clientX - sx) / k, dy = -(e.clientY - sy) / k; const r = { ...r0 };
       if (corner === 'move') { r.x0 += dx; r.x1 += dx; r.y0 += dy; r.y1 += dy; }
       if (corner === 'tl') { r.x0 += dx; r.y1 += dy; } if (corner === 'tr') { r.x1 += dx; r.y1 += dy; } if (corner === 'bl') { r.x0 += dx; r.y0 += dy; } if (corner === 'br') { r.x1 += dx; r.y0 += dy; }
       if (r.x1 - r.x0 < 10 || r.y1 - r.y0 < 10) return; a.rect = r; placeRect(el, r);
     };
-    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); };
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); if (JSON.stringify(S.box.faces) !== before) mapHist.push(before); };
     el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
   });
 }

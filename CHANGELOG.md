@@ -1,5 +1,10 @@
 # Changelog
 
+## PrintWorks 2.22 — 2026-12-18
+
+### Added
+- **Undo and redo.** In the Panels on the page editor (move or resize a panel, then Undo), for the box panel list, and in a Scene (moving, turning, tilting, lifting, nudging, laying flat, tidying up, deleting and duplicating items). Buttons are in the editor and at the top of the scene controls. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z redoes. Up to 100 steps. Text boxes keep their own undo.
+
 ## PrintWorks 2.21 — 2026-12-18
 
 ### Added
