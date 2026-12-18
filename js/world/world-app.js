@@ -502,7 +502,7 @@ window.__export = o => world.exportPNG(o);
 /* ---------------------------------------------------------------- scene: items on a table */
 const NAMES = { box: 'Box', booklet: 'Booklet', cards: 'Cards', dice: 'Dice', board: 'Board', tokens: 'Tokens', meeples: 'Meeples', figurines: 'Figurines' };
 function showScene(first) {
-  world.tableStyle = $('table').value; world.opts.reflect = +$('reflect').value; world.mirrorU.uK.value = world.opts.reflect; world.setScene(); if (first || !S.sceneViewed) { world.view('left', false); S.sceneViewed = true; } else world.refit();
+  world.infinite = $('infinite').checked; world.tableStyle = $('table').value; world.opts.reflect = +$('reflect').value; world.mirrorU.uK.value = world.opts.reflect; world.setScene(); if (first || !S.sceneViewed) { world.view('left', false); S.sceneViewed = true; } else world.refit();
   const n = world.items.length; $('empty').style.display = n ? 'none' : ''; if (!n) $('empty').firstElementChild.innerHTML = '<b>Your scene is empty</b>Build a box, cards, dice, booklet or board, then press “Add this to the scene”.';
   $('hint').hidden = !n; $('hint').textContent = 'Drag an item to move it · drag the table to turn the view · scroll to zoom'; $('exportBtn').disabled = !n; renderItems(); world.renderNow();
 }
@@ -570,6 +570,7 @@ $('itDup').addEventListener('click', () => { if (!world.selected) return; const 
 $('itDel').addEventListener('click', () => { if (!world.selected) return; const k = world.selected.userData.kind; if (k && S.slots[k] && S.slots[k].node === world.selected) delete S.slots[k]; world.removeItem(world.selected); sceneCount(); renderItems(); $('exportBtn').disabled = !world.items.length; $('empty').style.display = world.items.length ? 'none' : ''; });
 $('sceneClear').addEventListener('click', () => { world.clearScene(); S.counts = {}; S.slots = {}; sceneCount(); showScene(false); });
 $('table').addEventListener('change', e => { world.setTable(e.target.value); if (e.target.value === 'white' && $('reflect').value === '0') { $('reflect').value = '0.2'; world.setOption('reflect', 0.2); } });
+$('infinite').addEventListener('change', e => { world.setInfinite(e.target.checked); world.renderNow(); });
 $('reflect').addEventListener('change', e => world.setOption('reflect', +e.target.value));
 const arrangeNow = mode => { if (world.items.length < 2) { note('sceneNote', 'Add at least two things to the scene first.', 'warn'); return; } world.arrange(mode); world.refit(); world.renderNow(); };
 $('tidyBtn').addEventListener('click', () => arrangeNow('tidy')); $('aroundBtn').addEventListener('click', () => arrangeNow('around'));
@@ -609,6 +610,7 @@ async function saveScene() {
     const o = world.getOrbit(), t = world.controls.target;
     const data = { app: 'printworks-3d', version: 1, saved: new Date().toISOString(), look, camera: { az: o.az, el: o.el, dist: o.dist, target: [t.x, t.y, t.z] }, products,
       items: world.items.map(n => ({ kind: srcKind(n), dup: !n.userData.kind, x: n.position.x, y: n.position.y, z: n.position.z, ry: n.rotation.y, rx: n.rotation.x, rz: n.rotation.z, lift: n.userData.lift || 0 })) };
+    data.infinite = $('infinite').checked;
     if (S.tableImg) data.table = { dataUrl: S.tableImg.canvas.toDataURL('image/jpeg', 0.9), name: S.tableImg.name, tile: +$('tableTile').value, mode: $('tableMode').value };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'printworks-scene.pw3d'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
@@ -640,6 +642,7 @@ async function openScene(file) {
       if (!it.dup) node = slot.node; else { node = world.duplicateItem(slot.node); node.userData.kind = null; node.userData.srcKind = it.kind; }
       node.position.set(it.x, it.y, it.z); node.rotation.set(it.rx || 0, it.ry, it.rz || 0); node.userData.lift = it.lift || 0; world.fixShadow(node);
     }
+    if (data.infinite !== undefined) { $('infinite').checked = !!data.infinite; world.infinite = !!data.infinite; }
     if (data.table) { await new Promise(res => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); $('tableMode').value = data.table.mode || 'tile'; tableModeUi(); $('tableTile').value = data.table.tile || 60; $('tableTileOut').textContent = $('tableTile').value + ' cm'; setTableImage(c, data.table.name || 'your image'); res(); }; im.onerror = res; im.src = data.table.dataUrl; }); }
     else if (data.look && data.look.table === 'custom') data.look.table = 'dark';
     for (const [id, v] of Object.entries(data.look || {})) { const el = $(id); if (!el) continue; el.value = v; el.dispatchEvent(new Event('change')); el.dispatchEvent(new Event('input')); }

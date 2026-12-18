@@ -1,5 +1,13 @@
 # Changelog
 
+## PrintWorks 2.21 — 2026-12-18
+
+### Added
+- **Endless floor** (on by default). The floor fades into the distance in its own colour and the background takes the same colour, so there is no horizon line, even from a low or wide view. Untick it to see the edge of the floor. Saved scenes remember the setting.
+
+### Fixed
+- In 2.20 the Dark, Felt, Wood and Linen tables stopped showing their textures (they came out plain). They are back.
+
 ## PrintWorks 2.20 — 2026-12-18
 
 ### Added

@@ -255,6 +255,7 @@
           <p class="note" id="tableNote">For a photo, use one image about 3 times as wide as your scene and a file at least 3000 px wide. For a texture, tile it at 40 to 80 cm; a 1024 to 2048 px square seamless image works best.</p>
           <input type="file" id="tableFile" accept="image/*" hidden>
         </div>
+        <label class="note" style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><input type="checkbox" id="infinite" checked> Endless floor (fades into the distance, no horizon)</label>
         <div class="row"><label for="reflect">Reflection</label><select id="reflect"><option value="0">Off</option><option value="0.2">Soft</option><option value="0.34">Medium</option><option value="0.5" selected>Strong</option></select></div>
         <div class="row" style="flex-wrap:wrap"><button class="btn" id="sceneSave" type="button">Save scene…</button><button class="btn" id="sceneOpen" type="button">Open scene…</button><button class="btn" id="sceneClear" type="button">Clear the scene</button></div>
         <input type="file" id="sceneFile" accept=".pw3d,.json,application/json" hidden>
@@ -304,6 +305,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.20"></script>
+<script type="module" src="js/world/world-app.js?v=2.21"></script>
 </body>
 </html>
