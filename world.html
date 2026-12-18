@@ -202,14 +202,15 @@
 
       <div class="section" id="figSection" hidden>
         <div class="label">3 · Your own figurines</div>
-        <div class="row"><button class="btn" id="fgPick" type="button">Choose a .glb or .stl file…</button></div>
-        <input type="file" id="modelFile" accept=".glb,.stl,model/gltf-binary,model/stl" hidden>
-        <p class="note" id="fgInfo">Load a 3D model, such as the file you print from, and it will be placed on the table. Everything stays in your browser.</p>
+        <div id="fgList"></div>
+        <div class="row"><button class="btn" id="fgPick" type="button">Add a figurine (.glb or .stl)…</button></div>
+        <input type="file" id="modelFile" accept=".glb,.stl,model/gltf-binary,model/stl" multiple hidden>
+        <p class="note" id="fgInfo">Add as many 3D models as you like, such as the files you print from. Each one has its own height, and they are placed on the table together. Everything stays in your browser.</p>
         <div class="row"><label for="fgPalette">Colours</label><select id="fgPalette"><option value="model">The model's own colours</option><option value="single">One colour</option><option value="mixed">Mixed player colours</option></select></div>
         <div class="row"><label for="fgColor">Colour</label><input type="color" id="fgColor" value="#c8c4bb"></div>
         <div class="dims">
-          <div><label for="fgSize">Height mm</label><input type="number" id="fgSize" value="30" step="0.5" min="5"></div>
-          <div><label for="fgN">How many</label><input type="number" id="fgN" value="3" min="1" max="30"></div>
+          <div><label for="fgSize">New one: height mm</label><input type="number" id="fgSize" value="30" step="0.5" min="5"></div>
+          <div><label for="fgN">How many of each</label><input type="number" id="fgN" value="3" min="1" max="30"></div>
           <div><label for="fgArea">Area mm</label><input type="number" id="fgArea" value="250" step="10" min="50"></div>
         </div>
         <div class="row"><label for="fgLayout">Layout</label><select id="fgLayout"><option value="row">In a row</option><option value="cluster">Standing together</option><option value="scatter">Scattered</option></select></div>
@@ -234,14 +235,25 @@
 
       <div class="section" id="sceneSection" hidden>
         <div class="label">3 · Your scene</div>
-        <p class="note" style="margin-top:0">Build each thing with the Box, Booklet, Cards, Dice or Board buttons and tick <b>Add to scene</b> on each. Drag an item on the table to move it.</p>
+        <p class="note" style="margin-top:0">Build each thing with the Box, Booklet, Cards, Dice or Board buttons and tick <b>Add to scene</b> on each. Click an item to select it, then drag it to move it, or use the arrows, tilt and lift to arrange your pack shot.</p>
         <div class="seg" id="itemList" style="margin:10px 0"></div>
         <div id="itemEdit" hidden>
+          <div class="row" style="flex-wrap:wrap"><button class="btn" id="itStand" type="button" title="Upright, as it would sit on a shelf">Stand up</button><button class="btn" id="itFlat" type="button" title="Lie it on its back, front face up">Lay flat</button><button class="btn" id="itSide" type="button" title="Lie it on its side">On its side</button></div>
           <div class="row"><label for="itRot">Turn</label><input type="range" id="itRot" min="0" max="360" value="0"><output id="itRotOut">0°</output></div>
+          <div class="row"><label for="itTilt">Tilt</label><input type="range" id="itTilt" min="-90" max="90" value="0"><output id="itTiltOut">0°</output></div>
+          <div class="row"><label for="itLean">Lean</label><input type="range" id="itLean" min="-90" max="90" value="0"><output id="itLeanOut">0°</output></div>
+          <div class="row"><label for="itLift">Lift</label><input type="range" id="itLift" min="0" max="30" step="0.5" value="0"><output id="itLiftOut">0 cm</output></div>
+          <div class="row" style="flex-wrap:wrap;align-items:center"><span class="note" style="margin:0 6px 0 0">Nudge</span><button class="btn" id="nuL" type="button" title="Left (arrow key)">◀</button><button class="btn" id="nuB" type="button" title="Away (arrow key)">▲</button><button class="btn" id="nuF" type="button" title="Towards you (arrow key)">▼</button><button class="btn" id="nuR" type="button" title="Right (arrow key)">▶</button><span class="note" style="margin:0 0 0 6px">or arrow keys (Shift for bigger steps)</span></div>
           <div class="row" style="flex-wrap:wrap"><button class="btn" id="itLeft" type="button">↺ 15°</button><button class="btn" id="itRight" type="button">↻ 15°</button><button class="btn" id="itDup" type="button">Duplicate</button><button class="btn" id="itDel" type="button">Delete</button></div>
         </div>
         <div class="row" style="flex-wrap:wrap"><button class="btn" id="tidyBtn" type="button" title="Lay everything out neatly: tall things at the back, boards in the middle, small things at the front">Tidy up</button><button class="btn" id="aroundBtn" type="button" title="Put the biggest flat item (the board) in the middle and arrange everything else around it">Around the board</button></div>
-        <div class="row"><label for="table">Table</label><select id="table"><option value="none">None (transparent)</option><option value="dark" selected>Dark table</option><option value="felt">Green felt</option><option value="wood">Wood</option><option value="linen">Light linen</option><option value="white">White floor</option></select></div>
+        <div class="row"><label for="table">Table</label><select id="table"><option value="none">None (transparent)</option><option value="dark" selected>Dark table</option><option value="felt">Green felt</option><option value="wood">Wood</option><option value="linen">Light linen</option><option value="white">White floor</option><option value="custom">Your own image…</option></select></div>
+        <div id="customTable" hidden>
+          <div class="row"><label>Backdrop</label><button class="btn" id="tableBtn" type="button">Choose an image…</button></div>
+          <div class="row"><label for="tableTile">Tile size</label><input type="range" id="tableTile" min="10" max="400" step="5" value="60"><output id="tableTileOut">60 cm</output></div>
+          <p class="note" id="tableNote">Any wood, fabric, paper or photo. It repeats across the table; make the tile size big to show it once.</p>
+          <input type="file" id="tableFile" accept="image/*" hidden>
+        </div>
         <div class="row"><label for="reflect">Reflection</label><select id="reflect"><option value="0" selected>Off</option><option value="0.2">Soft</option><option value="0.34">Medium</option><option value="0.5">Strong</option></select></div>
         <div class="row" style="flex-wrap:wrap"><button class="btn" id="sceneSave" type="button">Save scene…</button><button class="btn" id="sceneOpen" type="button">Open scene…</button><button class="btn" id="sceneClear" type="button">Clear the scene</button></div>
         <input type="file" id="sceneFile" accept=".pw3d,.json,application/json" hidden>
@@ -291,6 +303,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.13"></script>
+<script type="module" src="js/world/world-app.js?v=2.14"></script>
 </body>
 </html>

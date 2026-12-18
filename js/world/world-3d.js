@@ -161,10 +161,10 @@ export class World3D {
     const old = node.userData.body;
     if (old && old !== body) { if (old.parent) old.parent.remove(old); this.disposeTree(old); }
     if (node.userData.shadow) { node.remove(node.userData.shadow); node.userData.shadow.geometry.dispose(); node.userData.shadow.material.dispose(); node.userData.shadow = null; }
-    node.userData.body = body; node.userData.size = size; if (name) node.userData.name = name;
+    node.userData.body = body; node.userData.size = size; node.userData.shBase = null; if (name) node.userData.name = name;
     if (!body.userData.ownShadow) { const sh = this.makeShadow(size.foot || { w: size.w, d: size.d }); node.add(sh); node.userData.shadow = sh; }
     if (this.sceneMode) node.add(body);
-    this.updateExtent(); this.applyShadows(); this.applyFinish(); if (this.sceneMode) this.refreshMirror(); if (this.selected === node) this.updateSel(); this.dirty();
+    this.fixShadow(node); this.updateExtent(); this.applyShadows(); this.applyFinish(); if (this.sceneMode) this.refreshMirror(); if (this.selected === node) this.updateSel(); this.dirty();
   }
   /* take the current single product out of the viewer so it can become an item in the scene */
   releaseProduct() {
@@ -183,7 +183,7 @@ export class World3D {
     this.sceneMode = true; this.clearFloorShadow(); this.updateExtent(); this.applyFinish(); this.applyShadows(); this.setTable(this.tableStyle); this.refreshMirror(); this.dirty();
   }
   addItem(body, size, { name = 'Item', attach = true } = {}) {
-    const node = new THREE.Group(); if (attach) node.add(body); node.userData.body = body; node.userData.name = name; node.userData.size = size;
+    const node = new THREE.Group(); node.rotation.order = 'YXZ'; if (attach) node.add(body); node.userData.body = body; node.userData.name = name; node.userData.size = size;
     if (!body.userData.ownShadow) { const sh = this.makeShadow(size.foot || { w: size.w, d: size.d }); node.add(sh); node.userData.shadow = sh; }
     if (this.items.length) this.placeClear(node, body);
     this.sceneGroup.add(node); this.items.push(node); this.updateExtent(); this.applyShadows(); this.applyFinish(); this.refreshMirror(); this.dirty(); return node;
@@ -198,7 +198,7 @@ export class World3D {
   }
   /* let an item rest on whatever is under it (a board, a box lid), or on the table */
   settle(node) {
-    const b = nodeBox(node), under = this.items.filter(n => n !== node && n.position.y < node.position.y + 0.02).map(n => n.userData.body); let top = 0;
+    const b = nodeBox(node), by = b.min.y, under = this.items.filter(n => n !== node && nodeBox(n).min.y < by + 0.02).map(n => n.userData.body); let top = 0;
     if (under.length) {
       const ray = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0);
       for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
@@ -206,11 +206,28 @@ export class World3D {
         const h = ray.intersectObjects(under, true); if (h.length) top = Math.max(top, h[0].point.y);
       }
     }
-    node.position.y = top; return top;
+    node.position.y += top + (node.userData.lift || 0) - by; node.userData.surf = top; this.fixShadow(node); return top;
+  }
+  /* the soft shadow stays flat on the surface even when the item is tilted, lying down or lifted */
+  fixShadow(node) {
+    const sh = node.userData.shadow; if (!sh) return;
+    if (!node.userData.shBase) node.userData.shBase = { p: sh.position.clone(), q: sh.quaternion.clone(), s: sh.scale.clone() };
+    const B = node.userData.shBase, moved = Math.abs(node.rotation.x) + Math.abs(node.rotation.z) > 0.01 || (node.userData.lift || 0) > 0.01;
+    if (!moved) { sh.matrixAutoUpdate = true; sh.position.copy(B.p); sh.quaternion.copy(B.q); sh.scale.copy(B.s); return; }
+    node.updateMatrixWorld(true); const b = nodeBox(node), c = b.getCenter(new THREE.Vector3()), v = b.getSize(new THREE.Vector3()), foot = (node.userData.size && node.userData.size.foot) || { w: v.x / CM, d: v.z / CM };
+    const T = new THREE.Matrix4().compose(new THREE.Vector3(c.x, (node.userData.surf || 0) + 0.004, c.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), new THREE.Vector3(Math.max(0.05, v.x / (foot.w * CM)), Math.max(0.05, v.z / (foot.d * CM)), 1));
+    sh.matrixAutoUpdate = false; sh.matrix.copy(new THREE.Matrix4().copy(node.matrixWorld).invert().multiply(T)); sh.matrixWorldNeedsUpdate = true;
+  }
+  /* tilt, lean and lift an item, keeping its middle where it is */
+  orient(node, rx, rz, lift) {
+    const before = nodeBox(node).getCenter(new THREE.Vector3());
+    node.rotation.x = rx; node.rotation.z = rz; node.userData.lift = Math.max(0, lift || 0); node.updateMatrixWorld(true);
+    const after = nodeBox(node).getCenter(new THREE.Vector3()); node.position.x += before.x - after.x; node.position.z += before.z - after.z;
+    this.settle(node); this.updateExtent(); this.refreshMirror(); this.updateSel(); this.dirty();
   }
   /* items standing on this one, so they travel with it */
   ridersOf(node) {
-    const b = nodeBox(node); return this.items.filter(n => { if (n === node || n.position.y <= node.position.y + 0.01) return false; const c = nodeBox(n).getCenter(new THREE.Vector3()); return c.x > b.min.x && c.x < b.max.x && c.z > b.min.z && c.z < b.max.z; });
+    const b = nodeBox(node), by = b.min.y; return this.items.filter(n => { if (n === node || nodeBox(n).min.y <= by + 0.01) return false; const c = nodeBox(n).getCenter(new THREE.Vector3()); return c.x > b.min.x && c.x < b.max.x && c.z > b.min.z && c.z < b.max.z; });
   }
   duplicateItem(node) {
     const c = cloneNode(node); c.userData = { ...node.userData }; c.userData.body = c.children[0]; c.userData.shadow = c.children[1] || null; c.userData.name = node.userData.name;
@@ -258,7 +275,7 @@ export class World3D {
     if (!this.sceneMode || !(+this.opts.reflect > 0) || !this.items.length) { this.dirty(); return; }
     const g = new THREE.Group(); g.scale.y = -1; this.updateExtent(); this.mirrorU.uH.value = Math.max(3, this.extent.size.h * CM * 0.85);
     for (const n of this.items) {
-      if (n.position.y > 0.01 || nodeBox(n).getSize(new THREE.Vector3()).y < 0.6) continue; // flat things (boards, mats) and things standing on others make no floor reflection
+      if (nodeBox(n).min.y > 0.01 || nodeBox(n).getSize(new THREE.Vector3()).y < 0.6) continue; // flat things (boards, mats) and things standing on others make no floor reflection
       n.updateMatrixWorld(true); const c = cloneNode(n);
       c.traverse(o => { if (!o.isMesh) return; if (o.material.userData && o.material.userData.isShadow) { o.visible = false; return; } o.renderOrder = -2; o.material = Array.isArray(o.material) ? o.material.map(m => this.fadeMat(m)) : this.fadeMat(o.material); });
       g.add(c); this.mirrorMap.set(n, c);
@@ -298,7 +315,7 @@ export class World3D {
 
   /* ---- table surfaces --------------------------------------------------------------------- */
   setTable(style) {
-    this.tableStyle = style || 'none';
+    this.tableWant = style || 'none'; this.tableStyle = style === 'custom' && !this.customImage ? 'dark' : (style || 'none');
     if (!this.table) {
       const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
       this.table = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), m); this.table.rotation.x = -Math.PI / 2; this.table.position.y = -0.004; this.table.raycast = () => {}; this.scene.add(this.table);
@@ -307,11 +324,17 @@ export class World3D {
     if (on) {
       const m = this.table.material; if (m.map) m.map.dispose(); m.depthWrite = false;
       if (this.tableStyle === 'white') { m.map = null; m.color.set(0xffffff); m.roughness = 0.5; m.envMapIntensity = 0.2; }
+      else if (this.tableStyle === 'custom' && this.customImage) {
+        const t = new THREE.CanvasTexture(this.customImage); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; const r = 6000 / Math.max(5, this.customTile || 60);
+        t.repeat.set(r, r); t.offset.set(0.5 - r / 2, 0.5 - r / 2); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.color.set(0xffffff); m.roughness = 0.9; m.envMapIntensity = 0.25;
+      }
       else { const t = tableTexture(this.tableStyle); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(100, 100); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.color.set(0xffffff); m.roughness = 0.95; m.envMapIntensity = 0.25; }
       m.needsUpdate = true;
     }
     this.dirty();
   }
+  /* your own backdrop: any image, repeated (mirrored at the edges so there are no seams) at the tile size you choose */
+  setCustomTable(canvas, tileCm) { this.customImage = canvas || this.customImage; if (tileCm) this.customTile = tileCm; if (this.tableWant === 'custom') this.setTable('custom'); }
   makeShadow(foot) {
     this.shadowTex = this.shadowTex || new Map(); const key = Math.round(foot.w) + 'x' + Math.round(foot.d);
     const pad = Math.max(foot.w, foot.d) * 0.55, W = foot.w + pad * 2, D = foot.d + pad * 2;
@@ -615,22 +638,28 @@ export function buildMeeples(world, { size = 24, thick = 0.5, colors = ['#c1272d
 }
 
 /* ---- your own 3D figurines (GLB or STL) --------------------------------------------------------- */
-export function buildFigurines(world, { model, size = 30, colors = null, swap = false, count = 1, layout = 'row', area = { w: 250, d: 160 }, seed = 3 }) {
-  const root = new THREE.Group(), rnd = rng(seed), Hc = size * CM;
-  const stl = model.kind === 'stl', rot = stl ? !swap : swap;
-  const mk = i => {
+export function buildFigurines(world, { models, each = 1, colors = null, swap = false, layout = 'row', area = { w: 250, d: 160 }, seed = 3 }) {
+  const root = new THREE.Group(), rnd = rng(seed);
+  const mk = (m, i) => {
+    const model = m.model, rot = model.kind === 'stl' ? !swap : swap;
     const inner = model.object ? model.object.clone(true) : new THREE.Mesh(model.geometry, world.material(null, new THREE.Color((colors && colors[i % colors.length]) || '#c8c4bb').getHex(), 'wood'));
     if (model.object && colors) inner.traverse(o => { if (o.isMesh) o.material = world.material(null, new THREE.Color(colors[i % colors.length]).getHex(), 'wood'); });
     const w = new THREE.Group(); if (rot) inner.rotation.x = -Math.PI / 2; w.add(inner); return w;
   };
-  const probe = mk(0); probe.updateMatrixWorld(true); const b0 = new THREE.Box3().setFromObject(probe), k = Hc / Math.max(1e-6, b0.max.y - b0.min.y);
-  const fit = w => { w.scale.setScalar(k); w.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(w); w.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); };
-  fit(probe); const pb = new THREE.Box3().setFromObject(probe), fw = (pb.max.x - pb.min.x) / CM, fd = (pb.max.z - pb.min.z) / CM; const cell = Math.max(fw, fd) * 1.12;
+  /* each model is scaled to its own height, then stood on the ground and centred */
+  const fitted = i => {
+    const m = models[Math.min(models.length - 1, Math.floor(i / each))], w = mk(m, i); w.updateMatrixWorld(true);
+    const b0 = new THREE.Box3().setFromObject(w), k = (Math.max(1, m.h) * CM) / Math.max(1e-6, b0.max.y - b0.min.y); w.scale.setScalar(k); w.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(w); w.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); const sz = b.getSize(new THREE.Vector3());
+    return { w, fw: sz.x / CM, fd: sz.z / CM };
+  };
+  const count = models.length * each, figs = Array.from({ length: count }, (_, i) => fitted(i));
+  const cell = Math.max(...figs.map(f => Math.max(f.fw, f.fd))) * 1.12, fd = Math.max(...figs.map(f => f.fd)), size = Math.max(...models.map(m => m.h));
   const place = [];
   if (layout === 'row') for (let i = 0; i < count; i++) place.push({ x: (i - (count - 1) / 2) * cell * CM, z: (rnd() - 0.5) * cell * CM * 0.2, ry: (rnd() - 0.5) * 0.5 });
   else if (layout === 'cluster') for (let i = 0; i < count; i++) { const a = i / count * Math.PI * 2 + 0.5, r = count > 1 ? cell * CM * (0.6 + 0.35 * (i % 2)) : 0; place.push({ x: Math.cos(a) * r, z: Math.sin(a) * r * 0.8, ry: (rnd() - 0.5) * 1.4 }); }
   else { const Aw = area.w * CM, Ad = area.d * CM, pl = []; for (let i = 0; i < count; i++) { let best = null; for (let t = 0; t < 60; t++) { const x = (rnd() - 0.5) * Aw, z = (rnd() - 0.5) * Ad; let dm = 1e9; for (const q of pl) dm = Math.min(dm, Math.hypot(q.x - x, q.z - z)); if (!best || dm > best.d) best = { x, z, d: dm }; if (dm > cell * CM * 0.9) break; } pl.push(best); place.push({ x: best.x, z: best.z, ry: rnd() * Math.PI * 2 }); } }
-  place.forEach((p, i) => { const hd = new THREE.Group(); hd.position.set(p.x, 0, p.z); hd.rotation.y = p.ry; const m = i ? mk(i) : probe; if (i) fit(m); hd.add(m); const sh = world.makeShadow({ w: fw * 1.1, d: fd * 1.1 }); sh.position.y = 0.004; hd.add(sh); root.add(hd); });
+  place.forEach((p, i) => { const f = figs[i], hd = new THREE.Group(); hd.position.set(p.x, 0, p.z); hd.rotation.y = p.ry; hd.add(f.w); const sh = world.makeShadow({ w: f.fw * 1.1, d: f.fd * 1.1 }); sh.position.y = 0.004; hd.add(sh); root.add(hd); });
   const W = layout === 'row' ? count * cell : layout === 'cluster' ? cell * 2.6 : area.w, D = layout === 'scatter' ? area.d : layout === 'cluster' ? cell * 2.2 : fd * 1.2;
   root.userData.ownShadow = true; root.userData.minEl = 14; root.userData.size = { w: W, h: size, d: D, foot: { w: W, d: D } }; return root;
 }

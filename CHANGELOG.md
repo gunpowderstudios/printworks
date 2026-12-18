@@ -1,5 +1,16 @@
 # Changelog
 
+## PrintWorks 2.14 — 2026-12-18
+
+### Added
+- **Arrange items for pack shots.** Select an item in a Scene (click it, or pick it from the list) and use **Stand up**, **Lay flat** and **On its side**, plus **Turn**, **Tilt**, **Lean** and **Lift** sliders. Items keep their middle where they are and rest on whatever is under them. The soft shadow stays flat on the surface, and things standing on an item move with it.
+- **Nudge** arrows (and the arrow keys, Shift for bigger steps) move the selected item relative to how you are looking.
+- **Your own backdrop.** Choose "Your own image…" as the table and upload any wood, fabric, paper or photo. A tile-size slider repeats it or shows it once. It is saved in the scene file.
+- **More figurines.** Add as many .glb or .stl models as you like, each with its own height and a remove button, and a "how many of each" count. A Bag of Dungeon dwarf is there as an example.
+
+### Changed
+- Saved scenes now keep each item's tilt, lean and lift.
+
 ## PrintWorks 2.13 — 2026-12-18
 
 ### Fixed

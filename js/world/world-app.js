@@ -16,7 +16,7 @@ const BG = { transparent: '#ffffff', white: '#ffffff', warm: '#efe9dc', grey: '#
 const world = new World3D($('stage'), { onBg: v => { $('stage').className = 'stage bg-' + v; }, onSelect: n => sceneUi(n) });
 window.__world = world; window.__lib = { buildBox, buildBooklet, buildCards, buildDice, buildBoard, buildOpenBooklet }; // handy for testing
 
-const S = { product: 'box', info: null, r: null, rRaw: null, name: '', box: { w: 207, h: 207, d: 50, faces: {} }, cache: new Map(), token: 0, built: false, spin: false, lastSize: null, counts: {}, per: {}, active: 'box', slots: {}, spreads: [], slotFiles: {}, slotRot: {}, slotMap: {}, diceFaces: null };
+const S = { product: 'box', info: null, r: null, rRaw: null, name: '', box: { w: 207, h: 207, d: 50, faces: {} }, cache: new Map(), token: 0, built: false, spin: false, lastSize: null, counts: {}, per: {}, active: 'box', slots: {}, spreads: [], slotFiles: {}, slotRot: {}, slotMap: {}, diceFaces: null, models: [] };
 
 /* ---------------------------------------------------------------- helpers */
 const busy = t => { $('busyText').textContent = t || 'Working…'; $('busy').classList.toggle('on', !!t); };
@@ -266,22 +266,32 @@ async function makeMeeples(my) {
   return { grp, size: grp.userData.size };
 }
 async function makeFigurine(my) {
-  if (!S.model) return null; const A = Math.max(50, +$('fgArea').value || 250), pal = $('fgPalette').value;
-  const grp = buildFigurines(world, { model: S.model, size: +$('fgSize').value || 30, colors: pal === 'model' ? null : paletteFor(pal, $('fgColor').value), swap: $('fgSwap').checked, count: clamp(+$('fgN').value || 1, 1, 30), layout: $('fgLayout').value, area: { w: A, d: A * 0.65 } });
+  if (!S.models.length) return null; const A = Math.max(50, +$('fgArea').value || 250), pal = $('fgPalette').value;
+  const grp = buildFigurines(world, { models: S.models.map(m => ({ model: m, h: m.h })), colors: pal === 'model' ? null : paletteFor(pal, $('fgColor').value), swap: $('fgSwap').checked, each: clamp(+$('fgN').value || 1, 1, 30), layout: $('fgLayout').value, area: { w: A, d: A * 0.65 } });
   return { grp, size: grp.userData.size };
 }
-async function loadModel(file) {
+async function loadModel(file, quiet = false, h = 0) {
   if (!file) return; busy('Reading ' + file.name);
   try {
-    const buf = await file.arrayBuffer(), ext = (file.name.split('.').pop() || '').toLowerCase();
-    if (ext === 'stl') { const { STLLoader } = await import('three/addons/STLLoader.js'); let geo = new STLLoader().parse(buf); try { const { toCreasedNormals } = await import('../vendor/utils/BufferGeometryUtils.js'); geo = toCreasedNormals(geo, Math.PI / 6); } catch (e) { geo.computeVertexNormals(); } S.model = { kind: 'stl', geometry: geo, name: file.name, bytes: buf }; $('fgPalette').value = 'single'; $('fgColor').value = '#c8c4bb'; }
-    else if (ext === 'glb') { const { GLTFLoader } = await import('three/addons/GLTFLoader.js'); const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); S.model = { kind: 'glb', object: gltf.scene, name: file.name, bytes: buf }; $('fgPalette').value = 'model'; }
+    const buf = await file.arrayBuffer(), ext = (file.name.split('.').pop() || '').toLowerCase(), first = !S.models.length; let m;
+    if (ext === 'stl') { const { STLLoader } = await import('three/addons/STLLoader.js'); let geo = new STLLoader().parse(buf); try { const { toCreasedNormals } = await import('../vendor/utils/BufferGeometryUtils.js'); geo = toCreasedNormals(geo, Math.PI / 6); } catch (e) { geo.computeVertexNormals(); } m = { kind: 'stl', geometry: geo, name: file.name, bytes: buf }; if (first) { $('fgPalette').value = 'single'; $('fgColor').value = '#c8c4bb'; } }
+    else if (ext === 'glb') { const { GLTFLoader } = await import('three/addons/GLTFLoader.js'); const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); m = { kind: 'glb', object: gltf.scene, name: file.name, bytes: buf }; if (first) $('fgPalette').value = 'model'; }
     else throw new Error('Please choose a .glb or .stl file. (.gltf files with separate textures are not supported.)');
-    note('fgInfo', file.name + ' loaded. Use "The model is lying down" if it is on its side.', 'good'); await rebuild(true);
+    m.h = h || +$('fgSize').value || 30; S.models.push(m); renderModels();
+    note('fgInfo', file.name + ' added. Use "The model is lying down" if one is on its side.', 'good'); if (quiet) busy(''); else await rebuild(true);
   } catch (e) { console.error(e); note('fgInfo', 'Could not read that file: ' + (e.message || e), 'bad'); busy(''); }
 }
+function renderModels() {
+  const box = $('fgList'); box.innerHTML = '';
+  S.models.forEach((m, i) => {
+    const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<span style="flex:1;font:600 13px inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${m.name.replace(/"/g, '')}">${m.name.replace(/</g, '')}</span><input type="number" min="5" step="0.5" value="${m.h}" style="width:70px" title="Height in mm"><span class="note" style="margin:0">mm</span><button class="btn" type="button" title="Remove this figurine">✕</button>`;
+    r.querySelector('input').addEventListener('input', e => { m.h = Math.max(5, +e.target.value || 30); rebuildSoon(); });
+    r.querySelector('button').addEventListener('click', () => { S.models.splice(i, 1); renderModels(); rebuild(true); });
+    box.appendChild(r);
+  });
+}
 $('fgPick').addEventListener('click', () => $('modelFile').click());
-$('modelFile').addEventListener('change', e => { loadModel(e.target.files[0]); e.target.value = ''; });
+$('modelFile').addEventListener('change', async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await loadModel(f, f !== fs[fs.length - 1]); });
 async function makeDice(my) {
   const size = +$('dcSize').value || 16; let faces = null;
   if ($('dcPdf').value === 'pdf' && S.info) {
@@ -435,6 +445,9 @@ async function loadExample() {
     if (S.info || S.product !== 'box') return; // they got there first
     S.slotFiles.box = files; await applySlots();
     note('boxNote', 'This is an example box (Bag of Dungeon). Drop your own images onto the faces, or press Clear all artwork.', 'good');
+    try { // an example figurine waits on the Figurines tab
+      const r = await fetch('demo/dwarf.stl'); if (r.ok && !S.models.length) { await loadModel(new File([await r.blob()], 'Bag of Dungeon dwarf.stl'), true, 47); $('fgN').value = 1; note('fgInfo', 'This is an example figurine (the Bag of Dungeon dwarf). Add your own with the button below, or remove it with the cross.', 'good'); }
+    } catch (e) { console.warn('example figurine not loaded', e); }
   } catch (e) { console.warn('example not loaded', e); }
 }
 $('hideDie').addEventListener('change', () => { if (S.info) rebuild(false); });
@@ -479,8 +492,46 @@ function renderItems() {
 }
 function sceneUi(node) {
   renderItems(); $('itemEdit').hidden = !node; if (!node) return;
-  const d = ((Math.round(node.rotation.y * 180 / Math.PI) % 360) + 360) % 360; $('itRot').value = d; $('itRotOut').textContent = d + '°';
+  const d = ((Math.round(node.rotation.y * 180 / Math.PI) % 360) + 360) % 360; $('itRot').value = d; $('itRotOut').textContent = d + '°'; syncOrient(node);
 }
+function syncOrient(n) {
+  const t = Math.round(n.rotation.x * 180 / Math.PI), l = Math.round(n.rotation.z * 180 / Math.PI), f = n.userData.lift || 0;
+  $('itTilt').value = t; $('itTiltOut').textContent = t + '°'; $('itLean').value = l; $('itLeanOut').textContent = l + '°'; $('itLift').value = f; $('itLiftOut').textContent = f + ' cm';
+}
+/* stand it up, lay it flat, tilt, lean and lift: it keeps its middle where it is and rests on whatever is under it */
+function orientNow(tiltDeg, leanDeg, lift) {
+  const n = world.selected; if (!n) return; const riders = world.ridersOf(n);
+  world.orient(n, tiltDeg * Math.PI / 180, leanDeg * Math.PI / 180, lift); for (const r of riders) world.settle(r);
+  world.updateExtent(); world.refreshMirror(); world.updateSel(); syncOrient(n); world.renderNow();
+}
+$('itStand').addEventListener('click', () => orientNow(0, 0, +$('itLift').value));
+$('itFlat').addEventListener('click', () => orientNow(-90, 0, +$('itLift').value));
+$('itSide').addEventListener('click', () => orientNow(0, -90, +$('itLift').value));
+['itTilt', 'itLean', 'itLift'].forEach(id => $(id).addEventListener('input', () => orientNow(+$('itTilt').value, +$('itLean').value, +$('itLift').value)));
+/* nudge: relative to how you are looking, so "away" is away from the camera */
+function nudge(right, away, big) {
+  const n = world.selected; if (!n) return; const V = world.camera.position.constructor, dir = new V(); world.camera.getWorldDirection(dir); dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1); dir.normalize();
+  const rt = new V(-dir.z, 0, dir.x), st = big ? 5 : 1, mx = (rt.x * right + dir.x * away) * st, mz = (rt.z * right + dir.z * away) * st, riders = world.ridersOf(n), y0 = n.position.y;
+  n.position.x += mx; n.position.z += mz; world.settle(n); const my = n.position.y - y0; for (const r of riders) { r.position.x += mx; r.position.z += mz; r.position.y += my; world.fixShadow(r); }
+  world.updateExtent(); world.updateSel(); world.refreshMirror(); world.renderNow();
+}
+$('nuL').addEventListener('click', e => nudge(-1, 0, e.shiftKey)); $('nuR').addEventListener('click', e => nudge(1, 0, e.shiftKey));
+$('nuB').addEventListener('click', e => nudge(0, 1, e.shiftKey)); $('nuF').addEventListener('click', e => nudge(0, -1, e.shiftKey));
+window.addEventListener('keydown', e => {
+  if (!world.sceneMode || !world.selected || /input|select|textarea/i.test(e.target.tagName || '')) return;
+  const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (k) { nudge(k[0], k[1], e.shiftKey); e.preventDefault(); }
+});
+/* your own backdrop image */
+function setTableImage(c, name) { S.tableImg = { canvas: c, name }; world.setCustomTable(c, +$('tableTile').value); $('tableNote').textContent = name + ' · repeats across the table. Make the tile size big to show it once.'; world.renderNow(); }
+async function loadTableFile(file) {
+  if (!file) return; try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); setTableImage(c, file.name);
+  } catch (e) { console.error(e); $('tableNote').textContent = 'Could not read that image.'; }
+}
+$('tableBtn').addEventListener('click', () => $('tableFile').click());
+$('tableFile').addEventListener('change', e => { loadTableFile(e.target.files[0]); e.target.value = ''; });
+$('tableTile').addEventListener('input', e => { $('tableTileOut').textContent = e.target.value + ' cm'; world.setCustomTable(null, +e.target.value); world.renderNow(); });
+$('table').addEventListener('change', e => { $('customTable').hidden = e.target.value !== 'custom'; if (e.target.value === 'custom' && !S.tableImg) $('tableFile').click(); });
 function turnItem(deg) {
   const n = world.selected; if (!n) return; const riders = world.ridersOf(n), old = n.rotation.y, nu = deg * Math.PI / 180, dr = nu - old; n.rotation.y = nu;
   const Y = new world.camera.position.constructor(0, 1, 0); for (const r of riders) { const rel = r.position.clone().sub(n.position); rel.y = 0; const y = r.position.y; rel.applyAxisAngle(Y, dr); r.position.set(n.position.x + rel.x, y, n.position.z + rel.z); r.rotation.y += dr; }
@@ -524,13 +575,14 @@ async function saveScene() {
       const inputs = {}; document.querySelectorAll('#' + SECTIONS[k] + ' input, #' + SECTIONS[k] + ' select').forEach(el => { if (el.id && el.type !== 'file') inputs[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
       const pd = pdfFor(k); const prod = { inputs, pdf: pd ? { name: pd.name, b64: await toB64(pd.bytes) } : null };
       if (k === 'box') prod.box = JSON.parse(JSON.stringify(S.box));
-      if (k === 'figurines' && S.model && S.model.bytes) prod.model = { kind: S.model.kind, name: S.model.name, b64: await toB64(new Uint8Array(S.model.bytes)) };
+      if (k === 'figurines' && S.models.length) { prod.models = []; for (const m of S.models) prod.models.push({ name: m.name, h: m.h, b64: await toB64(new Uint8Array(m.bytes)) }); }
       products[k] = prod;
     }
     const look = {}; for (const id of LOOK_IDS) look[id] = $(id).value;
     const o = world.getOrbit(), t = world.controls.target;
     const data = { app: 'printworks-3d', version: 1, saved: new Date().toISOString(), look, camera: { az: o.az, el: o.el, dist: o.dist, target: [t.x, t.y, t.z] }, products,
-      items: world.items.map(n => ({ kind: srcKind(n), dup: !n.userData.kind, x: n.position.x, y: n.position.y, z: n.position.z, ry: n.rotation.y })) };
+      items: world.items.map(n => ({ kind: srcKind(n), dup: !n.userData.kind, x: n.position.x, y: n.position.y, z: n.position.z, ry: n.rotation.y, rx: n.rotation.x, rz: n.rotation.z, lift: n.userData.lift || 0 })) };
+    if (S.tableImg) data.table = { dataUrl: S.tableImg.canvas.toDataURL('image/jpeg', 0.9), name: S.tableImg.name, tile: +$('tableTile').value };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'printworks-scene.pw3d'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
     note('sceneNote', 'Saved printworks-scene.pw3d (' + (blob.size / 1048576).toFixed(1) + ' MB). It includes your PDFs and 3D files. Use Open scene to bring it back.', 'good');
@@ -541,13 +593,14 @@ async function openScene(file) {
   if (!file) return; busy('Opening ' + file.name);
   try {
     const data = JSON.parse(await file.text()); if (data.app !== 'printworks-3d') throw new Error('This is not a Printworks 3D scene file.');
-    world.clearScene(); S.slots = {}; S.counts = {}; S.per = {}; S.model = null; Object.assign(S, { info: null, r: null, rKey: null, rRaw: null, name: '', cache: new Map() }); sceneCount();
+    world.clearScene(); S.slots = {}; S.counts = {}; S.per = {}; S.models = []; renderModels(); Object.assign(S, { info: null, r: null, rKey: null, rRaw: null, name: '', cache: new Map() }); sceneCount();
     const kinds = Object.keys(data.products);
     for (const kind of kinds) {
       const prod = data.products[kind]; busy('Rebuilding the ' + (NAMES[kind] || kind).toLowerCase());
       setProduct(kind);
       if (prod.pdf) await loadFile(new File([await fromB64(prod.pdf.b64)], prod.pdf.name, { type: 'application/pdf' }));
-      if (prod.model) await loadModel(new File([await fromB64(prod.model.b64)], prod.model.name));
+      if (prod.models) for (const m of prod.models) await loadModel(new File([await fromB64(m.b64)], m.name), true, m.h);
+      else if (prod.model) await loadModel(new File([await fromB64(prod.model.b64)], prod.model.name), true);
       for (const [id, v] of Object.entries(prod.inputs)) { const el = $(id); if (!el) continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
       if (kind === 'box' && prod.box) { S.box = prod.box; writeDims(); renderFaceTable(); }
       if (kind === 'booklet') { $('bkOpenCtl').hidden = $('bkMode').value !== 'open'; $('bkClosedCtl').hidden = $('bkMode').value === 'open'; }
@@ -558,8 +611,10 @@ async function openScene(file) {
     for (const it of data.items) {
       let node = null; const slot = S.slots[it.kind]; if (!slot) continue;
       if (!it.dup) node = slot.node; else { node = world.duplicateItem(slot.node); node.userData.kind = null; node.userData.srcKind = it.kind; }
-      node.position.set(it.x, it.y, it.z); node.rotation.y = it.ry;
+      node.position.set(it.x, it.y, it.z); node.rotation.set(it.rx || 0, it.ry, it.rz || 0); node.userData.lift = it.lift || 0; world.fixShadow(node);
     }
+    if (data.table) { await new Promise(res => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); $('tableTile').value = data.table.tile || 60; $('tableTileOut').textContent = $('tableTile').value + ' cm'; setTableImage(c, data.table.name || 'your image'); res(); }; im.onerror = res; im.src = data.table.dataUrl; }); }
+    else if (data.look && data.look.table === 'custom') data.look.table = 'dark';
     for (const [id, v] of Object.entries(data.look || {})) { const el = $(id); if (!el) continue; el.value = v; el.dispatchEvent(new Event('change')); el.dispatchEvent(new Event('input')); }
     world.updateExtent();
     if (data.camera) { world.controls.target.set(...data.camera.target); world.setOrbit(data.camera.az, data.camera.el, data.camera.dist); world.controls.update(); }
@@ -584,7 +639,7 @@ $('sceneFile').addEventListener('change', e => { openScene(e.target.files[0]); e
     if (!drag) return; const gp = world.groundPoint(e); if (!gp) return;
     const n = drag.node, nx = gp.x + drag.dx, nz = gp.z + drag.dz, mx = nx - n.position.x, mz = nz - n.position.z, y0 = n.position.y;
     n.position.x = nx; n.position.z = nz; world.settle(n); const my = n.position.y - y0; // rest on whatever is under it; things standing on it travel along
-    for (const r of drag.riders) { r.position.x += mx; r.position.z += mz; r.position.y += my; } world.updateSel();
+    for (const r of drag.riders) { r.position.x += mx; r.position.z += mz; r.position.y += my; world.fixShadow(r); } world.updateSel();
   });
   window.addEventListener('pointerup', () => { if (!drag) return; drag = null; stage.style.cursor = ''; world.updateExtent(); });
   window.addEventListener('keydown', e => {
