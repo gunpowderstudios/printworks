@@ -69,6 +69,7 @@ export class World3D {
   tick(now) {
     if (this.anim) {
       const a = this.anim, k = Math.min(1, (now - a.t0) / a.ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      if (a.tTo) this.controls.target.lerpVectors(a.tFrom, a.tTo, e);
       this.setOrbit(a.from.az + (a.to.az - a.from.az) * e, a.from.el + (a.to.el - a.from.el) * e, a.from.dist + (a.to.dist - a.from.dist) * e);
       if (k >= 1) this.anim = null;
     }
@@ -112,6 +113,14 @@ export class World3D {
     this.anim = { t0: performance.now(), ms: 650, from: this.getOrbit(), to: { az: v.az, el: v.el, dist } };
     // take the short way round
     let d = this.anim.to.az - this.anim.from.az; while (d > 180) d -= 360; while (d < -180) d += 360; this.anim.to.az = this.anim.from.az + d;
+  }
+  /* the box round an object's meshes (shadow planes left out) */
+  boxOf(obj) { const b = new THREE.Box3(); obj.updateWorldMatrix(true, true); obj.traverse(o => { if (o.isMesh && !o.userData.noPick && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); _tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); b.union(_tb); } }); return b; }
+  /* swing in on something: same angle, close enough to fill the view */
+  focusOn(box) {
+    if (!box || box.isEmpty()) return; const c = box.getCenter(new THREE.Vector3()), r = 0.5 * box.getSize(new THREE.Vector3()).length(), o = this.getOrbit();
+    const dist = Math.max(3, r / Math.tan(deg(this.camera.fov) / 2) * 1.3);
+    this.anim = { t0: performance.now(), ms: 750, from: o, to: { az: o.az, el: Math.max(o.el, 12), dist }, tFrom: this.controls.target.clone(), tTo: c }; this.dirty();
   }
   /* keep the angle, change the distance (after the product changed size) */
   refit() { const o = this.getOrbit(); this.controls.target.copy(this.target()); this.setOrbit(o.az, o.el, this.fitFor(o.az, o.el)); this.controls.update(); }

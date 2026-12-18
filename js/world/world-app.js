@@ -281,10 +281,19 @@ async function loadModel(file, quiet = false, h = 0) {
     note('fgInfo', file.name + ' added. Use "The model is lying down" if one is on its side.', 'good'); if (quiet) busy(''); else await rebuild(true);
   } catch (e) { console.error(e); note('fgInfo', 'Could not read that file: ' + (e.message || e), 'bad'); busy(''); }
 }
+/* click a figurine in the list: show it in the scene and zoom in on it */
+function focusFigurine(i) {
+  const each = clamp(+$('fgN').value || 1, 1, 30), slot = S.slots.figurines; let body = world.product;
+  if (slot && slot.node) { if (S.product !== 'scene') setProduct('scene'); body = slot.body; }
+  if (!body || !body.children) return; const kids = body.children.slice(i * each, (i + 1) * each); if (!kids.length) return;
+  const b = world.boxOf(kids[0]); for (const k of kids.slice(1)) b.union(world.boxOf(k));
+  world.focusOn(b);
+}
 function renderModels() {
   const box = $('fgList'); box.innerHTML = '';
   S.models.forEach((m, i) => {
     const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<span style="flex:1;font:600 13px inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${m.name.replace(/"/g, '')}">${m.name.replace(/</g, '')}</span><input type="number" min="5" step="0.5" value="${m.h}" style="width:70px" title="Height in mm"><span class="note" style="margin:0">mm</span><button class="btn" type="button" title="Remove this figurine">✕</button>`;
+    const nameEl = r.querySelector('span'); nameEl.style.cursor = 'pointer'; nameEl.title = 'Click to zoom in on this figurine'; nameEl.addEventListener('click', () => focusFigurine(i));
     r.querySelector('input').addEventListener('input', e => { m.h = Math.max(5, +e.target.value || 30); rebuildSoon(); });
     r.querySelector('button').addEventListener('click', () => { S.models.splice(i, 1); renderModels(); rebuild(true); });
     box.appendChild(r);

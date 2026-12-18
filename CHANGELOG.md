@@ -1,5 +1,10 @@
 # Changelog
 
+## PrintWorks 2.19 — 2026-12-18
+
+### Added
+- **Click a figurine's name in the Figurines list to zoom in on it** in the scene. The camera swings in smoothly. Use the Front, Back and other view buttons to pull back.
+
 ## PrintWorks 2.18 — 2026-12-18
 
 ### Added
