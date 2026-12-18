@@ -247,7 +247,7 @@
           <div class="row" style="flex-wrap:wrap"><button class="btn" id="itLeft" type="button">↺ 15°</button><button class="btn" id="itRight" type="button">↻ 15°</button><button class="btn" id="itDup" type="button">Duplicate</button><button class="btn" id="itDel" type="button">Delete</button></div>
         </div>
         <div class="row" style="flex-wrap:wrap"><button class="btn" id="tidyBtn" type="button" title="Lay everything out neatly: tall things at the back, boards in the middle, small things at the front">Tidy up</button><button class="btn" id="aroundBtn" type="button" title="Put the biggest flat item (the board) in the middle and arrange everything else around it">Around the board</button></div>
-        <div class="row"><label for="table">Table</label><select id="table"><option value="none">None (transparent)</option><option value="dark" selected>Dark table</option><option value="felt">Green felt</option><option value="wood">Wood</option><option value="linen">Light linen</option><option value="white">White floor</option><option value="custom">Your own image…</option></select></div>
+        <div class="row"><label for="table">Table</label><select id="table"><option value="none">None (transparent)</option><option value="dark">Dark table</option><option value="felt">Green felt</option><option value="wood">Wood</option><option value="linen">Light linen</option><option value="white" selected>White floor</option><option value="custom">Your own image…</option></select></div>
         <div id="customTable" hidden>
           <div class="row"><label>Backdrop</label><button class="btn" id="tableBtn" type="button">Choose an image…</button></div>
           <div class="row"><label for="tableTile">Tile size</label><input type="range" id="tableTile" min="10" max="400" step="5" value="60"><output id="tableTileOut">60 cm</output></div>
@@ -303,6 +303,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.15"></script>
+<script type="module" src="js/world/world-app.js?v=2.16"></script>
 </body>
 </html>

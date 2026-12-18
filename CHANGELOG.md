@@ -1,5 +1,11 @@
 # Changelog
 
+## PrintWorks 2.16 — 2026-12-18
+
+### Changed
+- 3D World now opens on the example Bag of Dungeon box and dwarf together in a Scene, on a white floor with a soft reflection. The white floor is the default table.
+- The Scene camera leaves room under the items so the reflection is not cut off.
+
 ## PrintWorks 2.15 — 2026-12-18
 
 ### Changed

@@ -87,7 +87,8 @@ export class World3D {
     const dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a));
     const right = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), up = dir.clone().cross(right).normalize();
     const tv = Math.tan(deg(this.camera.fov) / 2), th = tv * this.camera.aspect; let D = 0;
-    for (const x of [bx.min.x, bx.max.x]) for (const y of [bx.min.y, bx.max.y]) for (const z of [bx.min.z, bx.max.z]) {
+    const low = bx.min.y - (+this.opts.reflect > 0 ? 0.3 * (bx.max.y - bx.min.y) : 0); // leave room for the reflection
+    for (const x of [bx.min.x, bx.max.x]) for (const y of [low, bx.max.y]) for (const z of [bx.min.z, bx.max.z]) {
       const r = new THREE.Vector3(x, y, z).sub(c); D = Math.max(D, r.dot(dir) + Math.abs(r.dot(up)) / tv, r.dot(dir) + Math.abs(r.dot(right)) / th);
     }
     return D * margin;

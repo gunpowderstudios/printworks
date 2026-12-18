@@ -437,6 +437,13 @@ slotGrid.addEventListener('drop', e => { const t = e.target.closest('.slot'); if
 function syncRemove() { $('removePdf').hidden = !S.info; }
 $('removePdf').addEventListener('click', () => { S.slotFiles[S.product] = {}; clearArt(); });
 
+/* the examples open together as a scene: the box and the dwarf on a white floor with a soft reflection */
+async function showExampleScene() {
+  const ready = () => new Promise(r => { const t = setInterval(() => { if (S.built && !$('busy').classList.contains('on')) { clearInterval(t); r(); } }, 150); });
+  $('addChk').checked = true; $('addChk').dispatchEvent(new Event('change'));
+  setProduct('figurines'); await ready(); $('addChk').checked = true; $('addChk').dispatchEvent(new Event('change'));
+  setProduct('scene'); world.arrange('tidy'); world.refit(); world.view('left', false); world.renderNow();
+}
 /* the example box that is there every time the page opens: six separate images, one per face */
 async function loadExample() {
   try {
@@ -448,6 +455,7 @@ async function loadExample() {
     try { // an example figurine waits on the Figurines tab
       const r = await fetch('demo/dwarf.stl'); if (r.ok && !S.models.length) { await loadModel(new File([await r.blob()], 'Bag of Dungeon dwarf.stl'), true, 47); $('fgN').value = 1; note('fgInfo', 'This is an example figurine (the Bag of Dungeon dwarf). Add your own with the button below, or remove it with the cross.', 'good'); }
     } catch (e) { console.warn('example figurine not loaded', e); }
+    if (S.product === 'box' && S.info && S.models.length && !world.items.length) await showExampleScene();
   } catch (e) { console.warn('example not loaded', e); }
 }
 $('hideDie').addEventListener('change', () => { if (S.info) rebuild(false); });
