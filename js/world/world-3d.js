@@ -330,21 +330,43 @@ export class World3D {
       const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
       this.table = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), m); this.table.rotation.x = -Math.PI / 2; this.table.position.y = -0.004; this.table.raycast = () => {}; this.scene.add(this.table);
     }
-    const on = this.sceneMode && this.tableStyle !== 'none'; this.table.visible = on; this.table.renderOrder = -3;
+    const on = this.sceneMode && this.tableStyle !== 'none'; this.table.visible = on; this.table.renderOrder = -3; if (this.tablePatch && this.tableStyle !== 'custom') this.tablePatch.visible = false;
     if (on) {
       const m = this.table.material; if (m.map) m.map.dispose(); m.depthWrite = false;
       if (this.tableStyle === 'white') { m.map = null; m.color.set(0xffffff); m.roughness = 0.5; m.envMapIntensity = 0.2; }
       else if (this.tableStyle === 'custom' && this.customImage) {
-        const t = new THREE.CanvasTexture(this.customImage); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; const r = 6000 / Math.max(5, this.customTile || 60);
-        t.repeat.set(r, r); t.offset.set(0.5 - r / 2, 0.5 - r / 2); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.color.set(0xffffff); m.roughness = 0.9; m.envMapIntensity = 0.25;
+        const img = this.customImage, size = Math.max(5, this.customTile || 60), mode = this.customMode || 'fill';
+        if (mode === 'fill') { // one image, soft at the edges, sitting on a floor of its own average colour
+          m.map = null; m.color.set(this.edgeColour(img)); m.roughness = 0.9; m.envMapIntensity = 0.25;
+          if (!this.tablePatch) { const pm = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, envMapIntensity: 0.25, transparent: true, depthWrite: false }); this.tablePatch = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), pm); this.tablePatch.position.z = 0.003; this.tablePatch.raycast = () => {}; this.tablePatch.renderOrder = -3; this.table.add(this.tablePatch); }
+          const pm = this.tablePatch.material; if (pm.map) pm.map.dispose(); const t = new THREE.CanvasTexture(this.featherImage(img)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); pm.map = t; pm.needsUpdate = true;
+          this.tablePatch.scale.set(size, size * img.height / img.width, 1); this.tablePatch.visible = true;
+        } else {
+          if (this.tablePatch) this.tablePatch.visible = false;
+          const t = new THREE.CanvasTexture(img); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = mode === 'mirror' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping; const r = 6000 / size;
+          t.repeat.set(r, r * img.width / img.height); t.offset.set(0.5 - r / 2, 0.5 - t.repeat.y / 2); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.color.set(0xffffff); m.roughness = 0.9; m.envMapIntensity = 0.25;
+        }
       }
-      else { const t = tableTexture(this.tableStyle); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(100, 100); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.color.set(0xffffff); m.roughness = 0.95; m.envMapIntensity = 0.25; }
       m.needsUpdate = true;
     }
     this.dirty();
   }
   /* your own backdrop: any image, repeated (mirrored at the edges so there are no seams) at the tile size you choose */
-  setCustomTable(canvas, tileCm) { this.customImage = canvas || this.customImage; if (tileCm) this.customTile = tileCm; if (this.tableWant === 'custom') this.setTable('custom'); }
+  setCustomTable(canvas, size, mode) { this.customImage = canvas || this.customImage; if (size) this.customTile = size; if (mode) this.customMode = mode; if (this.tableWant === 'custom') this.setTable('custom'); }
+  /* the average colour round the edge of an image, so the floor beyond it blends in */
+  edgeColour(img) {
+    const n = 24, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); g.drawImage(img, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let r = 0, gg = 0, b = 0, k = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (x < 2 || y < 2 || x >= n - 2 || y >= n - 2) { const i = (y * n + x) * 4; r += d[i]; gg += d[i + 1]; b += d[i + 2]; k++; }
+    return new THREE.Color(r / k / 255, gg / k / 255, b / k / 255).convertSRGBToLinear();
+  }
+  /* a copy of the image whose edges fade to transparent */
+  featherImage(img) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const f = Math.round(Math.min(c.width, c.height) * 0.06), m = document.createElement('canvas'); m.width = c.width; m.height = c.height; const mg = m.getContext('2d');
+    mg.fillStyle = '#000'; mg.fillRect(0, 0, m.width, m.height); try { mg.filter = `blur(${f / 2}px)`; } catch (e) { /* no feather where filters are missing */ }
+    mg.fillStyle = '#fff'; mg.fillRect(f, f, m.width - 2 * f, m.height - 2 * f);
+    const md = mg.getImageData(0, 0, m.width, m.height), id = g.getImageData(0, 0, c.width, c.height); for (let i = 0; i < id.data.length; i += 4) id.data[i + 3] = md.data[i]; g.putImageData(id, 0, 0); return c;
+  }
   makeShadow(foot) {
     this.shadowTex = this.shadowTex || new Map(); const key = Math.round(foot.w) + 'x' + Math.round(foot.d);
     const pad = Math.max(foot.w, foot.d) * 0.55, W = foot.w + pad * 2, D = foot.d + pad * 2;

@@ -543,15 +543,21 @@ window.addEventListener('keydown', e => {
   const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (k) { nudge(k[0], k[1], e.shiftKey); e.preventDefault(); }
 });
 /* your own backdrop image */
-function setTableImage(c, name) { S.tableImg = { canvas: c, name }; world.setCustomTable(c, +$('tableTile').value); $('tableNote').textContent = name + ' · repeats across the table. Make the tile size big to show it once.'; world.renderNow(); }
+function setTableImage(c, name) { S.tableImg = { canvas: c, name }; world.setCustomTable(c, +$('tableTile').value, $('tableMode').value); $('tableNote').textContent = name + ' (' + c.width + '×' + c.height + ' px). ' + ($('tableMode').value === 'fill' ? 'Shown once, fading out at the edges. Change the width to fit your scene.' : 'Repeated across the table. Change the tile size to suit.'); world.renderNow(); }
+function tableModeUi() {
+  const fill = $('tableMode').value === 'fill', t = $('tableTile'); t.min = fill ? 60 : 10; t.max = fill ? 1200 : 400; t.step = fill ? 10 : 5; $('tableTileLabel').textContent = fill ? 'Width' : 'Tile size';
+}
+$('tableMode').addEventListener('change', () => {
+  const fill = $('tableMode').value === 'fill'; tableModeUi(); $('tableTile').value = fill ? 300 : 60; $('tableTileOut').textContent = $('tableTile').value + ' cm'; world.setCustomTable(null, +$('tableTile').value, $('tableMode').value); world.renderNow();
+});
 async function loadTableFile(file) {
   if (!file) return; try {
-    const bmp = await createImageBitmap(file), k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); setTableImage(c, file.name);
+    const bmp = await createImageBitmap(file), k = Math.min(1, 4096 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); setTableImage(c, file.name);
   } catch (e) { console.error(e); $('tableNote').textContent = 'Could not read that image.'; }
 }
 $('tableBtn').addEventListener('click', () => $('tableFile').click());
 $('tableFile').addEventListener('change', e => { loadTableFile(e.target.files[0]); e.target.value = ''; });
-$('tableTile').addEventListener('input', e => { $('tableTileOut').textContent = e.target.value + ' cm'; world.setCustomTable(null, +e.target.value); world.renderNow(); });
+$('tableTile').addEventListener('input', e => { $('tableTileOut').textContent = e.target.value + ' cm'; world.setCustomTable(null, +e.target.value, $('tableMode').value); world.renderNow(); });
 $('table').addEventListener('change', e => { $('customTable').hidden = e.target.value !== 'custom'; if (e.target.value === 'custom' && !S.tableImg) $('tableFile').click(); });
 function turnItem(deg) {
   const n = world.selected; if (!n) return; const riders = world.ridersOf(n), old = n.rotation.y, nu = deg * Math.PI / 180, dr = nu - old; n.rotation.y = nu;
@@ -603,7 +609,7 @@ async function saveScene() {
     const o = world.getOrbit(), t = world.controls.target;
     const data = { app: 'printworks-3d', version: 1, saved: new Date().toISOString(), look, camera: { az: o.az, el: o.el, dist: o.dist, target: [t.x, t.y, t.z] }, products,
       items: world.items.map(n => ({ kind: srcKind(n), dup: !n.userData.kind, x: n.position.x, y: n.position.y, z: n.position.z, ry: n.rotation.y, rx: n.rotation.x, rz: n.rotation.z, lift: n.userData.lift || 0 })) };
-    if (S.tableImg) data.table = { dataUrl: S.tableImg.canvas.toDataURL('image/jpeg', 0.9), name: S.tableImg.name, tile: +$('tableTile').value };
+    if (S.tableImg) data.table = { dataUrl: S.tableImg.canvas.toDataURL('image/jpeg', 0.9), name: S.tableImg.name, tile: +$('tableTile').value, mode: $('tableMode').value };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'printworks-scene.pw3d'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
     note('sceneNote', 'Saved printworks-scene.pw3d (' + (blob.size / 1048576).toFixed(1) + ' MB). It includes your PDFs and 3D files. Use Open scene to bring it back.', 'good');
@@ -634,7 +640,7 @@ async function openScene(file) {
       if (!it.dup) node = slot.node; else { node = world.duplicateItem(slot.node); node.userData.kind = null; node.userData.srcKind = it.kind; }
       node.position.set(it.x, it.y, it.z); node.rotation.set(it.rx || 0, it.ry, it.rz || 0); node.userData.lift = it.lift || 0; world.fixShadow(node);
     }
-    if (data.table) { await new Promise(res => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); $('tableTile').value = data.table.tile || 60; $('tableTileOut').textContent = $('tableTile').value + ' cm'; setTableImage(c, data.table.name || 'your image'); res(); }; im.onerror = res; im.src = data.table.dataUrl; }); }
+    if (data.table) { await new Promise(res => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); $('tableMode').value = data.table.mode || 'tile'; tableModeUi(); $('tableTile').value = data.table.tile || 60; $('tableTileOut').textContent = $('tableTile').value + ' cm'; setTableImage(c, data.table.name || 'your image'); res(); }; im.onerror = res; im.src = data.table.dataUrl; }); }
     else if (data.look && data.look.table === 'custom') data.look.table = 'dark';
     for (const [id, v] of Object.entries(data.look || {})) { const el = $(id); if (!el) continue; el.value = v; el.dispatchEvent(new Event('change')); el.dispatchEvent(new Event('input')); }
     world.updateExtent();

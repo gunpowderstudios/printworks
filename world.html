@@ -250,8 +250,9 @@
         <div class="row"><label for="table">Table</label><select id="table"><option value="none">None (transparent)</option><option value="dark">Dark table</option><option value="felt">Green felt</option><option value="wood">Wood</option><option value="linen">Light linen</option><option value="white" selected>White floor</option><option value="custom">Your own image…</option></select></div>
         <div id="customTable" hidden>
           <div class="row"><label>Backdrop</label><button class="btn" id="tableBtn" type="button">Choose an image…</button></div>
-          <div class="row"><label for="tableTile">Tile size</label><input type="range" id="tableTile" min="10" max="400" step="5" value="60"><output id="tableTileOut">60 cm</output></div>
-          <p class="note" id="tableNote">Any wood, fabric, paper or photo. It repeats across the table; make the tile size big to show it once.</p>
+          <div class="row"><label for="tableMode">Layout</label><select id="tableMode"><option value="fill" selected>One image (photos)</option><option value="tile">Tiled (textures)</option><option value="mirror">Tiled, mirrored</option></select></div>
+          <div class="row"><label for="tableTile" id="tableTileLabel">Width</label><input type="range" id="tableTile" min="60" max="1200" step="10" value="300"><output id="tableTileOut">300 cm</output></div>
+          <p class="note" id="tableNote">For a photo, use one image about 3 times as wide as your scene and a file at least 3000 px wide. For a texture, tile it at 40 to 80 cm; a 1024 to 2048 px square seamless image works best.</p>
           <input type="file" id="tableFile" accept="image/*" hidden>
         </div>
         <div class="row"><label for="reflect">Reflection</label><select id="reflect"><option value="0">Off</option><option value="0.2">Soft</option><option value="0.34">Medium</option><option value="0.5" selected>Strong</option></select></div>
@@ -303,6 +304,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.19"></script>
+<script type="module" src="js/world/world-app.js?v=2.20"></script>
 </body>
 </html>

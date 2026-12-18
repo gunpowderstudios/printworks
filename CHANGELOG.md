@@ -1,5 +1,13 @@
 # Changelog
 
+## PrintWorks 2.20 — 2026-12-18
+
+### Added
+- **Backdrop layouts.** Your own image can now be **One image** (shown once with soft edges on a floor of its own colour, for photos), **Tiled** (a repeating texture, in its true proportions) or **Tiled, mirrored** (hides seams). The slider sets the width or tile size. Single images open at 300 cm wide.
+
+### Changed
+- Backdrop images can be up to 4096 px (was 2048). Saved scenes remember the layout.
+
 ## PrintWorks 2.19 — 2026-12-18
 
 ### Added
