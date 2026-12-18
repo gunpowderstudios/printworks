@@ -1,5 +1,13 @@
 # Changelog
 
+## PrintWorks 2.18 — 2026-12-18
+
+### Added
+- The Bag of Dungeon **elf** (52 mm) joins the dwarf (47 mm) in the opening scene.
+
+### Fixed
+- A figurine added with the button came in at the default 30 mm, not its real size. The height is now read from the file name when it ends in a size, such as "-52mm.stl". Otherwise it uses the new-figure height box.
+
 ## PrintWorks 2.17 — 2026-12-18
 
 ### Changed

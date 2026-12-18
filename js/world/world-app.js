@@ -277,7 +277,7 @@ async function loadModel(file, quiet = false, h = 0) {
     if (ext === 'stl') { const { STLLoader } = await import('three/addons/STLLoader.js'); let geo = new STLLoader().parse(buf); try { const { toCreasedNormals } = await import('../vendor/utils/BufferGeometryUtils.js'); geo = toCreasedNormals(geo, Math.PI / 6); } catch (e) { geo.computeVertexNormals(); } m = { kind: 'stl', geometry: geo, name: file.name, bytes: buf }; if (first) { $('fgPalette').value = 'single'; $('fgColor').value = '#c8c4bb'; } }
     else if (ext === 'glb') { const { GLTFLoader } = await import('three/addons/GLTFLoader.js'); const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); m = { kind: 'glb', object: gltf.scene, name: file.name, bytes: buf }; if (first) $('fgPalette').value = 'model'; }
     else throw new Error('Please choose a .glb or .stl file. (.gltf files with separate textures are not supported.)');
-    m.h = h || +$('fgSize').value || 30; S.models.push(m); renderModels();
+    const nm = /(\d+(?:\.\d+)?)\s*mm/i.exec(file.name); m.h = h || (nm && +nm[1]) || +$('fgSize').value || 30; S.models.push(m); renderModels();
     note('fgInfo', file.name + ' added. Use "The model is lying down" if one is on its side.', 'good'); if (quiet) busy(''); else await rebuild(true);
   } catch (e) { console.error(e); note('fgInfo', 'Could not read that file: ' + (e.message || e), 'bad'); busy(''); }
 }
@@ -453,7 +453,11 @@ async function loadExample() {
     S.slotFiles.box = files; await applySlots();
     note('boxNote', 'This is an example box (Bag of Dungeon). Drop your own images onto the faces, or press Clear all artwork.', 'good');
     try { // an example figurine waits on the Figurines tab
-      const r = await fetch('demo/dwarf.stl'); if (r.ok && !S.models.length) { await loadModel(new File([await r.blob()], 'Bag of Dungeon dwarf.stl'), true, 47); $('fgN').value = 1; note('fgInfo', 'This is an example figurine (the Bag of Dungeon dwarf). Add your own with the button below, or remove it with the cross.', 'good'); }
+      const r = await fetch('demo/dwarf.stl'); if (r.ok && !S.models.length) {
+        await loadModel(new File([await r.blob()], 'Bag of Dungeon dwarf.stl'), true, 47);
+        const r2 = await fetch('demo/elf.stl'); if (r2.ok) await loadModel(new File([await r2.blob()], 'Bag of Dungeon elf.stl'), true, 52);
+        $('fgN').value = 1; note('fgInfo', 'These are example figurines (the Bag of Dungeon dwarf and elf). Add your own with the button below, or remove one with its cross.', 'good');
+      }
     } catch (e) { console.warn('example figurine not loaded', e); }
     if (S.product === 'box' && S.info && S.models.length && !world.items.length) await showExampleScene();
   } catch (e) { console.warn('example not loaded', e); }
