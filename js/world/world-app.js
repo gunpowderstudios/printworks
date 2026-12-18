@@ -1,5 +1,5 @@
 /* 3D World: the page's logic. */
-import { World3D, buildBox, buildBooklet, buildCards, buildDice, buildBoard, buildOpenBooklet, VIEWS } from './world-3d.js';
+import { World3D, buildBox, buildBooklet, buildCards, buildDice, buildBoard, buildOpenBooklet, buildTokens, tokenFaceCanvas, buildMeeples, buildFigurines, VIEWS } from './world-3d.js';
 import * as P from './world-pdf.js';
 
 const $ = id => document.getElementById(id);
@@ -9,6 +9,8 @@ const FACES = [
   { id: 'left', label: 'Left side', color: '#15803d' }, { id: 'right', label: 'Right side', color: '#a21caf' },
   { id: 'top', label: 'Top', color: '#b45309' }, { id: 'bottom', label: 'Bottom', color: '#0e7490' }
 ];
+const NO_PDF = new Set(['dice', 'tokens', 'meeples', 'figurines']); // these can be made without a PDF
+const PALETTE = ['#c1272d', '#1f5fbf', '#2f9e44', '#f2c230', '#1b1b1b', '#f2f2f2'];
 const BG = { transparent: '#ffffff', white: '#ffffff', warm: '#efe9dc', grey: '#8b8f93', dark: '#15171a' };
 
 const world = new World3D($('stage'), { onBg: v => { $('stage').className = 'stage bg-' + v; }, onSelect: n => sceneUi(n) });
@@ -102,6 +104,8 @@ function fillPageSelects() {
   } else if (p === 'cards') {
     $('cdBack').innerHTML = '<option value="-1">Plain white back</option>' + all; $('cdBack').value = n > 1 ? String(n - 1) : '-1';
     $('cdFronts').value = n > 1 ? '1-' + Math.min(5, n - 1) : '1'; $('cdW').value = round1(f.w); $('cdH').value = round1(f.h);
+  } else if (p === 'tokens') {
+    $('tkBack').innerHTML = '<option value="-1">Same as front</option>' + all; $('tkArt').value = 'pdf'; $('tkPages').value = '1';
   } else if (p === 'board') {
     $('bdPage').innerHTML = all; $('bdW').value = round1(f.w); $('bdH').value = round1(f.h);
   }
@@ -169,7 +173,7 @@ async function faceCanvas(f, pxPerMm) {
 let rebuildToken = 0;
 async function rebuild(frame = false, renderArt = true) {
   if (S.product === 'scene') return;
-  const my = ++rebuildToken; if (!S.info && S.product !== 'dice') { return; }
+  const my = ++rebuildToken; if (!S.info && !NO_PDF.has(S.product)) { return; }
   busy('Building the 3D model'); await new Promise(r => setTimeout(r, 20));
   try {
     let grp, size;
@@ -177,6 +181,9 @@ async function rebuild(frame = false, renderArt = true) {
     else if (S.product === 'booklet') ({ grp, size } = await makeBooklet(my));
     else if (S.product === 'cards') ({ grp, size } = await makeCards(my));
     else if (S.product === 'board') ({ grp, size } = await makeBoard(my));
+    else if (S.product === 'tokens') ({ grp, size } = await makeTokens(my));
+    else if (S.product === 'meeples') ({ grp, size } = await makeMeeples(my));
+    else if (S.product === 'figurines') { const r = await makeFigurine(my); if (!r) { world.clearProduct(); $('empty').style.display = ''; $('empty').firstElementChild.innerHTML = '<b>Choose a 3D file</b>Load a .glb or .stl model (the file you print from works) and it appears here.'; $('exportBtn').disabled = true; $('addChk').disabled = true; return; } ({ grp, size } = r); }
     else ({ grp, size } = await makeDice(my));
     if (my !== rebuildToken) return;
     world.footprint = size.foot; S.lastSize = size;
@@ -239,6 +246,40 @@ async function makeBoard(my) {
   busy('Rendering the board artwork'); const front = await P.renderRect(S.r, pi, pageRect(S.info, pi), Math.min(quality() * 1.5, 6144));
   return { grp: buildBoard(world, { w, h, t, radius: 2, front, back: null }), size: { w, h: Math.max(t, 4), d: h, foot: { w: w * 1.02, d: h * 1.02 } } };
 }
+const paletteFor = (mode, single) => mode === 'mixed' ? PALETTE : [single];
+async function makeTokens(my) {
+  const d = +$('tkD').value || 26, thick = +$('tkT').value || 2, count = clamp(+$('tkN').value || 12, 1, 200), shape = $('tkShape').value; let tokens;
+  if ($('tkArt').value === 'pdf' && S.info) {
+    await ensureRenderer(); const n = S.info.pages.length, pages = parsePages($('tkPages').value, n).slice(0, 24); if (!pages.length) pages.push(0);
+    const bi = +$('tkBack').value; const back = bi >= 0 ? await pageCanvas(bi, 768) : null; tokens = [];
+    for (const pg of pages) { busy('Rendering token ' + (tokens.length + 1) + ' of ' + pages.length); tokens.push({ front: await pageCanvas(pg, 768), back }); }
+  } else { const c = tokenFaceCanvas({ color: $('tkColor').value, label: $('tkLabel').value.trim(), shape }); tokens = [{ front: c, back: c }]; }
+  const A = Math.max(60, +$('tkArea').value || 300);
+  const grp = buildTokens(world, { d, thick, shape, tokens, layout: $('tkLayout').value, count, stacks: clamp(+$('tkStacks').value || 3, 1, 12), area: { w: A, d: A * 0.65 }, edge: $('tkEdge').value, metal: $('tkMetal').checked });
+  return { grp, size: grp.userData.size };
+}
+async function makeMeeples(my) {
+  const A = Math.max(50, +$('mpArea').value || 250);
+  const grp = buildMeeples(world, { size: +$('mpSize').value || 24, colors: paletteFor($('mpPalette').value, $('mpColor').value), count: clamp(+$('mpN').value || 3, 1, 40), layout: $('mpLayout').value, area: { w: A, d: A * 0.65 } });
+  return { grp, size: grp.userData.size };
+}
+async function makeFigurine(my) {
+  if (!S.model) return null; const A = Math.max(50, +$('fgArea').value || 250), pal = $('fgPalette').value;
+  const grp = buildFigurines(world, { model: S.model, size: +$('fgSize').value || 30, colors: pal === 'model' ? null : paletteFor(pal, $('fgColor').value), swap: $('fgSwap').checked, count: clamp(+$('fgN').value || 1, 1, 30), layout: $('fgLayout').value, area: { w: A, d: A * 0.65 } });
+  return { grp, size: grp.userData.size };
+}
+async function loadModel(file) {
+  if (!file) return; busy('Reading ' + file.name);
+  try {
+    const buf = await file.arrayBuffer(), ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (ext === 'stl') { const { STLLoader } = await import('three/addons/STLLoader.js'); let geo = new STLLoader().parse(buf); try { const { toCreasedNormals } = await import('../vendor/utils/BufferGeometryUtils.js'); geo = toCreasedNormals(geo, Math.PI / 6); } catch (e) { geo.computeVertexNormals(); } S.model = { kind: 'stl', geometry: geo, name: file.name }; $('fgPalette').value = 'single'; $('fgColor').value = '#c8c4bb'; }
+    else if (ext === 'glb') { const { GLTFLoader } = await import('three/addons/GLTFLoader.js'); const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); S.model = { kind: 'glb', object: gltf.scene, name: file.name }; $('fgPalette').value = 'model'; }
+    else throw new Error('Please choose a .glb or .stl file. (.gltf files with separate textures are not supported.)');
+    note('fgInfo', file.name + ' loaded. Use "The model is lying down" if it is on its side.', 'good'); await rebuild(true);
+  } catch (e) { console.error(e); note('fgInfo', 'Could not read that file: ' + (e.message || e), 'bad'); busy(''); }
+}
+$('fgPick').addEventListener('click', () => $('modelFile').click());
+$('modelFile').addEventListener('change', e => { loadModel(e.target.files[0]); e.target.value = ''; });
 async function makeDice(my) {
   const size = +$('dcSize').value || 16; let faces = null;
   if ($('dcPdf').value === 'pdf' && S.info) {
@@ -258,19 +299,20 @@ function setProduct(p) {
   const was = S.product; if (p !== 'scene' && p !== S.active) { swapPdf(S.active, p); S.active = p; }
   S.product = p; S.built = false; document.querySelectorAll('#productSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   const scene = p === 'scene';
-  $('boxSection').hidden = p !== 'box'; $('bookletSection').hidden = p !== 'booklet'; $('cardsSection').hidden = p !== 'cards'; $('diceSection').hidden = p !== 'dice'; $('boardSection').hidden = p !== 'board';
-  $('sceneSection').hidden = !scene; $('addSection').hidden = scene; $('artSection').hidden = scene;
+  $('boxSection').hidden = p !== 'box'; $('bookletSection').hidden = p !== 'booklet'; $('cardsSection').hidden = p !== 'cards'; $('diceSection').hidden = p !== 'dice'; $('boardSection').hidden = p !== 'board'; $('tokensSection').hidden = p !== 'tokens'; $('meeplesSection').hidden = p !== 'meeples'; $('figSection').hidden = p !== 'figurines';
+  $('sceneSection').hidden = !scene; $('addSection').hidden = scene; $('artSection').hidden = scene || p === 'meeples' || p === 'figurines';
   if (scene) { showScene(was !== 'scene'); return; }
   if (p !== 'box') note('pdfNote', '');
   $('addChk').checked = !!S.slots[p]; $('addChk').disabled = true;
-  $('dropHint').textContent = S.info ? S.name + ' · ' + S.info.pages.length + ' pages. Drop another PDF to replace it.' : p === 'box' ? "A printer's box dieline works as it is. Dieline lines are found and hidden for you." : p === 'dice' ? 'Optional: a PDF whose pages 1–6 are the die faces.' : p === 'booklet' ? 'Your rule booklet PDF: single pages or printer spreads.' : p === 'board' ? 'The PDF page to use as the board.' : 'Each page of the PDF is used as a face.';
+  note('addNote', S.slots[p] ? 'In your scene. It updates as you change it here. Open the Scene tab to lay everything out.' : 'Tick to include this in your Scene. It stays up to date as you change it here.', S.slots[p] ? 'good' : '');
+  $('dropHint').textContent = S.info ? S.name + ' · ' + S.info.pages.length + ' pages. Drop another PDF to replace it.' : p === 'box' ? "A printer's box dieline works as it is. Dieline lines are found and hidden for you." : p === 'dice' ? 'Optional: a PDF whose pages 1–6 are the die faces.' : p === 'booklet' ? 'Your rule booklet PDF: single pages or printer spreads.' : p === 'board' ? 'The PDF page to use as the board.' : p === 'tokens' ? 'Optional: a PDF with one token face per page. Plain colour needs no PDF.' : 'Each page of the PDF is used as a face.';
   $('hint').textContent = 'Drag to turn · scroll to zoom · right-drag to move';
   const slot = S.slots[p];
   if (slot && slot.body) { // already in the scene: show that same model rather than building it again
     world.footprint = slot.size.foot; S.lastSize = slot.size; world.setProduct(slot.body, slot.size); world.view('left', false); S.built = true;
     $('empty').style.display = 'none'; $('hint').hidden = false; $('exportBtn').disabled = false; $('addChk').disabled = false; world.renderNow(); return;
   }
-  if (S.info || p === 'dice') rebuild(true); else { world.clearProduct(); $('empty').style.display = ''; $('empty').firstElementChild.innerHTML = '<b>Your 3D preview appears here</b>Drop in a PDF on the left. Drag to turn it, scroll to zoom, right-drag to move.'; $('exportBtn').disabled = true; }
+  if (S.info || NO_PDF.has(p)) rebuild(true); else { world.clearProduct(); $('empty').style.display = ''; $('empty').firstElementChild.innerHTML = '<b>Your 3D preview appears here</b>Drop in a PDF on the left. Drag to turn it, scroll to zoom, right-drag to move.'; $('exportBtn').disabled = true; }
 }
 document.querySelectorAll('#productSeg button').forEach(b => b.addEventListener('click', () => setProduct(b.dataset.p)));
 
@@ -292,7 +334,7 @@ $('lens').addEventListener('input', e => { $('lensOut').textContent = e.target.v
 $('bg').addEventListener('change', e => world.setOption('bg', e.target.value));
 $('quality').addEventListener('change', () => { S.cache.clear(); if (S.info) rebuild(false); });
 $('exMargin').addEventListener('input', e => { $('exMarginOut').textContent = e.target.value + '%'; });
-['bdPage', 'bdW', 'bdH', 'bdT', 'cdArea', 'bkFront', 'bkBack', 'bkW', 'bkH', 'bkT', 'cdFronts', 'cdBack', 'cdLayout', 'cdW', 'cdH', 'cdR', 'cdStackN', 'dcBody', 'dcPip', 'dcSize', 'dcCount', 'dcPdf'].forEach(id => $(id).addEventListener('input', () => rebuildSoon()));
+['tkArt', 'tkColor', 'tkLabel', 'tkPages', 'tkBack', 'tkShape', 'tkD', 'tkT', 'tkN', 'tkLayout', 'tkStacks', 'tkArea', 'tkEdge', 'tkMetal', 'mpPalette', 'mpColor', 'mpSize', 'mpN', 'mpArea', 'mpLayout', 'fgPalette', 'fgColor', 'fgSize', 'fgN', 'fgArea', 'fgLayout', 'fgSwap', 'bdPage', 'bdW', 'bdH', 'bdT', 'cdArea', 'bkFront', 'bkBack', 'bkW', 'bkH', 'bkT', 'cdFronts', 'cdBack', 'cdLayout', 'cdW', 'cdH', 'cdR', 'cdStackN', 'dcBody', 'dcPip', 'dcSize', 'dcCount', 'dcPdf'].forEach(id => $(id).addEventListener('input', () => rebuildSoon()));
 const vb = $('viewbar');
 for (const [k, v] of Object.entries(VIEWS)) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = v.label; b.onclick = () => world.view(k); vb.appendChild(b); }
 { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Turntable'; b.onclick = () => { S.spin = !S.spin; world.spin(S.spin); b.style.background = S.spin ? '#172019' : ''; b.style.color = S.spin ? '#fff' : ''; }; vb.appendChild(b); }
@@ -311,7 +353,7 @@ $('exportBtn').addEventListener('click', async () => {
 window.__export = o => world.exportPNG(o);
 
 /* ---------------------------------------------------------------- scene: items on a table */
-const NAMES = { box: 'Box', booklet: 'Booklet', cards: 'Cards', dice: 'Dice', board: 'Board' };
+const NAMES = { box: 'Box', booklet: 'Booklet', cards: 'Cards', dice: 'Dice', board: 'Board', tokens: 'Tokens', meeples: 'Meeples', figurines: 'Figurines' };
 function showScene(first) {
   world.tableStyle = $('table').value; world.setScene(); if (first || !S.sceneViewed) { world.view('left', false); S.sceneViewed = true; } else world.refit();
   const n = world.items.length; $('empty').style.display = n ? 'none' : ''; if (!n) $('empty').firstElementChild.innerHTML = '<b>Your scene is empty</b>Build a box, cards, dice, booklet or board, then press “Add this to the scene”.';
@@ -326,7 +368,10 @@ function sceneUi(node) {
   renderItems(); $('itemEdit').hidden = !node; if (!node) return;
   const d = ((Math.round(node.rotation.y * 180 / Math.PI) % 360) + 360) % 360; $('itRot').value = d; $('itRotOut').textContent = d + '°';
 }
-function turnItem(deg) { const n = world.selected; if (!n) return; n.rotation.y = deg * Math.PI / 180; world.updateExtent(); world.updateSel(); $('itRot').value = ((Math.round(deg) % 360) + 360) % 360; $('itRotOut').textContent = $('itRot').value + '°'; }
+function turnItem(deg) {
+  const n = world.selected; if (!n) return; const riders = world.ridersOf(n), old = n.rotation.y, nu = deg * Math.PI / 180, dr = nu - old; n.rotation.y = nu;
+  const Y = new world.camera.position.constructor(0, 1, 0); for (const r of riders) { const rel = r.position.clone().sub(n.position); rel.y = 0; const y = r.position.y; rel.applyAxisAngle(Y, dr); r.position.set(n.position.x + rel.x, y, n.position.z + rel.z); r.rotation.y += dr; }
+  world.settle(n); world.updateExtent(); world.updateSel(); $('itRot').value = ((Math.round(deg) % 360) + 360) % 360; $('itRotOut').textContent = $('itRot').value + '°'; }
 $('itRot').addEventListener('input', e => turnItem(+e.target.value));
 $('itLeft').addEventListener('click', () => world.selected && turnItem(world.selected.rotation.y * 180 / Math.PI + 15));
 $('itRight').addEventListener('click', () => world.selected && turnItem(world.selected.rotation.y * 180 / Math.PI - 15));
@@ -354,11 +399,13 @@ $('addChk').addEventListener('change', e => {
     if (!world.sceneMode || e.button !== 0 || e.target !== world.renderer.domElement) return;
     const node = world.pick(e); if (!node) { if (world.selected) world.select(null); return; }
     world.select(node); const gp = world.groundPoint(e); if (!gp) return;
-    drag = { node, dx: node.position.x - gp.x, dz: node.position.z - gp.z }; e.stopPropagation(); e.preventDefault(); stage.style.cursor = 'grabbing';
+    drag = { node, dx: node.position.x - gp.x, dz: node.position.z - gp.z, riders: world.ridersOf(node) }; e.stopPropagation(); e.preventDefault(); stage.style.cursor = 'grabbing';
   }, true);
   window.addEventListener('pointermove', e => {
     if (!drag) return; const gp = world.groundPoint(e); if (!gp) return;
-    drag.node.position.x = gp.x + drag.dx; drag.node.position.z = gp.z + drag.dz; world.updateSel();
+    const n = drag.node, nx = gp.x + drag.dx, nz = gp.z + drag.dz, mx = nx - n.position.x, mz = nz - n.position.z, y0 = n.position.y;
+    n.position.x = nx; n.position.z = nz; world.settle(n); const my = n.position.y - y0; // rest on whatever is under it; things standing on it travel along
+    for (const r of drag.riders) { r.position.x += mx; r.position.z += mz; r.position.y += my; } world.updateSel();
   });
   window.addEventListener('pointerup', () => { if (!drag) return; drag = null; stage.style.cursor = ''; world.updateExtent(); });
   window.addEventListener('keydown', e => {

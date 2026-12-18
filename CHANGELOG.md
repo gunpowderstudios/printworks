@@ -1,5 +1,13 @@
 # Changelog
 
+## PrintWorks 2.9 — 2026-12-18
+
+### Added
+- **Stacking in scenes.** Items rest on whatever is under them, so cards, meeples and dice sit on a board or a box lid instead of floating at table height. Things standing on an item move and turn with it when you drag or rotate it.
+- **Tokens and coins.** Round, square or hexagonal tokens in one stack, several stacks, scattered or in a grid. Plain colour with optional text (coins and counters need no artwork) or your own artwork from a PDF, with a metallic or plain edge.
+- **Meeples** in one colour or mixed player colours, in a row, standing together or scattered.
+- **Your own figurines.** Load a .glb or .stl (such as the file you 3D print from), set the height and how many, and place them in a row, cluster or scattered. STL models can be coloured; GLB models keep their own colours. Everything stays in your browser.
+
 ## PrintWorks 2.8 — 2026-12-18
 
 ### Added

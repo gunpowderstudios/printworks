@@ -82,7 +82,7 @@
       <div class="section">
         <div class="label">1 · What are you showing?</div>
         <div class="seg" id="productSeg">
-          <button data-p="box" class="on">Box</button><button data-p="booklet">Booklet</button><button data-p="cards">Cards</button><button data-p="dice">Dice</button><button data-p="board">Board</button><button data-p="scene" id="sceneTab">Scene</button>
+          <button data-p="box" class="on">Box</button><button data-p="booklet">Booklet</button><button data-p="cards">Cards</button><button data-p="dice">Dice</button><button data-p="tokens">Tokens</button><button data-p="meeples">Meeples</button><button data-p="figurines">Figurines</button><button data-p="board">Board</button><button data-p="scene" id="sceneTab">Scene</button>
         </div>
       </div>
 
@@ -149,6 +149,54 @@
         <div class="row"><label for="dcSize">Size mm</label><input type="number" id="dcSize" value="16" step="0.5" min="4"></div>
         <div class="row"><label for="dcCount">How many</label><select id="dcCount"><option>1</option><option>2</option><option>3</option></select></div>
         <div class="row"><label for="dcPdf">Face artwork</label><select id="dcPdf"><option value="pips">Standard spots</option><option value="pdf">Pages 1–6 of the PDF</option></select></div>
+      </div>
+
+      <div class="section" id="tokensSection" hidden>
+        <div class="label">3 · Tokens and coins</div>
+        <div class="row"><label for="tkArt">Faces</label><select id="tkArt"><option value="plain" selected>Plain colour (with optional text)</option><option value="pdf">Artwork from the PDF</option></select></div>
+        <div class="row"><label for="tkColor">Colour</label><input type="color" id="tkColor" value="#d4a52a"></div>
+        <div class="row"><label for="tkLabel">Text on token</label><input type="text" id="tkLabel" value="10" maxlength="6" placeholder="e.g. 50"></div>
+        <div class="row"><label for="tkPages">PDF pages</label><input type="text" id="tkPages" value="1" placeholder="e.g. 1-3"></div>
+        <div class="row"><label for="tkBack">Back page</label><select id="tkBack"><option value="-1">Same as front</option></select></div>
+        <div class="row"><label for="tkShape">Shape</label><select id="tkShape"><option value="circle">Round</option><option value="square">Square</option><option value="hex">Hexagon</option></select></div>
+        <div class="dims">
+          <div><label for="tkD">Size mm</label><input type="number" id="tkD" step="0.5" value="26" min="5"></div>
+          <div><label for="tkT">Thick mm</label><input type="number" id="tkT" step="0.1" value="2" min="0.3"></div>
+          <div><label for="tkN">How many</label><input type="number" id="tkN" value="24" min="1" max="200"></div>
+        </div>
+        <div class="row"><label for="tkLayout">Layout</label><select id="tkLayout"><option value="stack">One stack</option><option value="stacks" selected>Several stacks</option><option value="scatter">Scattered</option><option value="grid">Neat grid</option></select></div>
+        <div class="row"><label for="tkStacks">Number of stacks</label><input type="number" id="tkStacks" value="3" min="1" max="12"></div>
+        <div class="row"><label for="tkArea">Scatter area mm</label><input type="number" id="tkArea" value="300" step="10" min="60"></div>
+        <div class="row"><label for="tkEdge">Edge colour</label><input type="color" id="tkEdge" value="#b8860b"><label class="note" style="margin:0;display:flex;gap:6px;align-items:center;flex:1"><input type="checkbox" id="tkMetal" checked> Metallic edge</label></div>
+        <p class="note">Plain colour makes coins and counters with no artwork. Choose PDF to print your own artwork on each token (each page is one token).</p>
+      </div>
+
+      <div class="section" id="meeplesSection" hidden>
+        <div class="label">3 · Meeples</div>
+        <div class="row"><label for="mpPalette">Colours</label><select id="mpPalette"><option value="single">One colour</option><option value="mixed" selected>Mixed player colours</option></select></div>
+        <div class="row"><label for="mpColor">Colour</label><input type="color" id="mpColor" value="#c1272d"></div>
+        <div class="dims">
+          <div><label for="mpSize">Height mm</label><input type="number" id="mpSize" value="24" step="0.5" min="6"></div>
+          <div><label for="mpN">How many</label><input type="number" id="mpN" value="6" min="1" max="40"></div>
+          <div><label for="mpArea">Area mm</label><input type="number" id="mpArea" value="250" step="10" min="50"></div>
+        </div>
+        <div class="row"><label for="mpLayout">Layout</label><select id="mpLayout"><option value="row">In a row</option><option value="cluster">Standing together</option><option value="scatter">Scattered</option></select></div>
+      </div>
+
+      <div class="section" id="figSection" hidden>
+        <div class="label">3 · Your own figurines</div>
+        <div class="row"><button class="btn" id="fgPick" type="button">Choose a .glb or .stl file…</button></div>
+        <input type="file" id="modelFile" accept=".glb,.stl,model/gltf-binary,model/stl" hidden>
+        <p class="note" id="fgInfo">Load a 3D model, such as the file you print from, and it will be placed on the table. Everything stays in your browser.</p>
+        <div class="row"><label for="fgPalette">Colours</label><select id="fgPalette"><option value="model">The model's own colours</option><option value="single">One colour</option><option value="mixed">Mixed player colours</option></select></div>
+        <div class="row"><label for="fgColor">Colour</label><input type="color" id="fgColor" value="#c8c4bb"></div>
+        <div class="dims">
+          <div><label for="fgSize">Height mm</label><input type="number" id="fgSize" value="30" step="0.5" min="5"></div>
+          <div><label for="fgN">How many</label><input type="number" id="fgN" value="3" min="1" max="30"></div>
+          <div><label for="fgArea">Area mm</label><input type="number" id="fgArea" value="250" step="10" min="50"></div>
+        </div>
+        <div class="row"><label for="fgLayout">Layout</label><select id="fgLayout"><option value="row">In a row</option><option value="cluster">Standing together</option><option value="scatter">Scattered</option></select></div>
+        <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="fgSwap"> The model is lying down (swap the up direction)</label>
       </div>
 
       <div class="section" id="boardSection" hidden>
@@ -222,6 +270,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.8"></script>
+<script type="module" src="js/world/world-app.js?v=2.9"></script>
 </body>
 </html>

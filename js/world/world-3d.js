@@ -128,7 +128,7 @@ export class World3D {
       if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m.userData.finish) continue;
-        const dice = m.userData.finish === 'dice'; m.roughness = m.userData.finish === 'paper' ? 0.95 : dice ? 0.3 : f.roughness; m.clearcoat = m.userData.finish === 'paper' ? 0 : dice ? 0.8 : f.clearcoat; m.clearcoatRoughness = f.clearcoatRoughness;
+        const dice = m.userData.finish === 'dice', wood = m.userData.finish === 'wood', metal = m.userData.finish === 'metal'; m.roughness = m.userData.finish === 'paper' ? 0.95 : dice ? 0.3 : wood ? 0.5 : metal ? 0.32 : f.roughness; m.clearcoat = m.userData.finish === 'paper' ? 0 : dice ? 0.8 : wood ? 0.2 : metal ? 0.1 : f.clearcoat; m.clearcoatRoughness = f.clearcoatRoughness;
         m.envMapIntensity = (m.userData.finish === 'paper' ? 0.35 : f.env) * (this.lightEnv || 1); m.needsUpdate = true;
       }
     });
@@ -194,9 +194,25 @@ export class World3D {
     const cands = []; for (let r = 0; r <= 200; r += 2) { const n = Math.max(1, Math.round(r / 2.5)); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + 0.4; cands.push([Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.8]); } }
     for (const [x, z] of cands) if (free(x, z)) { node.position.x = x - ox; node.position.z = z - oz; return; }
   }
+  /* let an item rest on whatever is under it (a board, a box lid), or on the table */
+  settle(node) {
+    const b = nodeBox(node), under = this.items.filter(n => n !== node && n.position.y < node.position.y + 0.02).map(n => n.userData.body); let top = 0;
+    if (under.length) {
+      const ray = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0);
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+        ray.set(new THREE.Vector3(b.min.x + (b.max.x - b.min.x) * (0.15 + 0.7 * i / 4), 2000, b.min.z + (b.max.z - b.min.z) * (0.15 + 0.7 * j / 4)), dn);
+        const h = ray.intersectObjects(under, true); if (h.length) top = Math.max(top, h[0].point.y);
+      }
+    }
+    node.position.y = top; return top;
+  }
+  /* items standing on this one, so they travel with it */
+  ridersOf(node) {
+    const b = nodeBox(node); return this.items.filter(n => { if (n === node || n.position.y <= node.position.y + 0.01) return false; const c = nodeBox(n).getCenter(new THREE.Vector3()); return c.x > b.min.x && c.x < b.max.x && c.z > b.min.z && c.z < b.max.z; });
+  }
   duplicateItem(node) {
     const c = node.clone(true); c.userData = { ...node.userData }; c.userData.body = c.children[0]; c.userData.shadow = c.children[1] || null; c.userData.name = node.userData.name;
-    c.position.x += 4; c.position.z += 4; this.sceneGroup.add(c); this.items.push(c); this.updateExtent(); this.dirty(); return c;
+    c.position.x += 4; c.position.z += 4; this.sceneGroup.add(c); this.items.push(c); this.settle(c); this.updateExtent(); this.dirty(); return c;
   }
   removeItem(node) {
     this.sceneGroup.remove(node); this.items = this.items.filter(n => n !== node); if (this.selected === node) this.select(null); this.updateExtent(); this.dirty();
@@ -470,6 +486,96 @@ function fadeEdges(c) {
   const ey = g.createLinearGradient(0, 0, 0, c.height); ey.addColorStop(0, 'rgba(0,0,0,0)'); ey.addColorStop(0.1, 'rgba(0,0,0,1)'); ey.addColorStop(0.9, 'rgba(0,0,0,1)'); ey.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = ey; g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = 'source-over';
 }
+/* ---- tokens and coins ------------------------------------------------------------------------- */
+function tokenShape(shape, d) {
+  const r = d * CM / 2, s = new THREE.Shape();
+  if (shape === 'square') return roundedRect(d, d, d * 0.12);
+  if (shape === 'hex') { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3, x = Math.cos(a) * r, y = Math.sin(a) * r; if (i) s.lineTo(x, y); else s.moveTo(x, y); } s.closePath(); return s; }
+  s.absarc(0, 0, r, 0, Math.PI * 2, false); return s;
+}
+/* a plain printed face for a token, so coins and counters need no artwork */
+export function tokenFaceCanvas({ color = '#d4a52a', label = '', ink = '', shape = 'circle' }) {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  const base = new THREE.Color(color), hsl = {}; base.getHSL(hsl); const lite = new THREE.Color().setHSL(hsl.h, hsl.s, Math.min(0.9, hsl.l + 0.14)), dark = new THREE.Color().setHSL(hsl.h, hsl.s, Math.max(0.05, hsl.l - 0.16));
+  const gr = g.createRadialGradient(200, 190, 20, 256, 256, 330); gr.addColorStop(0, '#' + lite.getHexString()); gr.addColorStop(1, '#' + dark.getHexString()); g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+  g.lineWidth = 14; g.strokeStyle = 'rgba(0,0,0,.22)'; g.beginPath(); if (shape === 'square') g.roundRect(46, 46, 420, 420, 40); else g.arc(256, 256, 206, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); if (shape === 'square') g.roundRect(56, 56, 400, 400, 34); else g.arc(256, 256, 216, 0, Math.PI * 2); g.stroke();
+  if (label) { const fg = ink || (hsl.l > 0.55 ? '#4a3408' : '#fff'); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${label.length > 2 ? 150 : 230}px Georgia, 'Times New Roman', serif`; g.shadowColor = 'rgba(255,255,255,.4)'; g.shadowOffsetY = 3; g.fillText(label, 256, 270); }
+  return c;
+}
+export function buildTokens(world, { d = 25, thick = 2, shape = 'circle', tokens, layout = 'stack', count = 12, stacks = 3, area = { w: 300, d: 200 }, edge = '#b8860b', metal = true, seed = 5 }) {
+  const root = new THREE.Group(), g = new THREE.Group(); root.add(g); const R = world.renderer, T = thick * CM, D = d * CM, sh = tokenShape(shape, d), rnd = rng(seed);
+  const sideGeo = new THREE.ExtrudeGeometry(sh, { depth: T * 0.98, bevelEnabled: false, curveSegments: 28 }); sideGeo.translate(0, 0, -T * 0.49);
+  const faceGeo = new THREE.ShapeGeometry(sh, 28); const uv = faceGeo.attributes.uv, pos = faceGeo.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / D + 0.5, pos.getY(i) / D + 0.5);
+  const em = world.material(null, new THREE.Color(edge).getHex(), metal ? 'metal' : 'paper'); if (metal) { em.metalness = 0.6; em.roughness = 0.38; }
+  const tc = new Map(); const tex = c => { if (!c) return null; if (!tc.has(c)) tc.set(c, canvasTexture(c, R)); return tc.get(c); };
+  const make = k => { const t = tokens[k % tokens.length], o = new THREE.Group(); o.add(new THREE.Mesh(sideGeo, em));
+    const fm = new THREE.Mesh(faceGeo, world.material(tex(t.front), 0xffffff, 'print')); fm.position.z = T / 2 + 0.004; o.add(fm);
+    const bm = new THREE.Mesh(faceGeo, world.material(tex(t.back || t.front), 0xffffff, 'print')); bm.rotation.y = Math.PI; bm.position.z = -T / 2 - 0.004; o.add(bm); return o; };
+  const flat = o => { o.rotation.x = -Math.PI / 2; return o; };
+  const shadow = (parent, w, dd, y) => { const s = world.makeShadow({ w, d: dd }); s.position.y = 0.004 - y; parent.add(s); };
+  let W = d, H = thick, Dp = d;
+  const pile = (n, cx, cz, k0) => { const h = new THREE.Group(); h.position.set(cx, 0, cz); for (let i = 0; i < n; i++) { const o = flat(make(k0 + i)); o.position.set((rnd() - 0.5) * 0.05, T / 2 + i * T * 1.001, (rnd() - 0.5) * 0.05); o.rotation.z = (rnd() - 0.5) * 0.12; h.add(o); } shadow(h, d * 1.15, d * 1.15, 0); g.add(h); };
+  if (layout === 'stack') { pile(count, 0, 0, 0); H = count * thick; }
+  else if (layout === 'stacks') {
+    const ns = Math.max(1, stacks), base = count / ns; let used = 0; let maxH = 0;
+    for (let i = 0; i < ns; i++) { let n = i === ns - 1 ? count - used : Math.max(1, Math.round(base * (0.55 + rnd() * 0.9))); n = Math.max(1, Math.min(n, count - used - (ns - 1 - i))); used += n; maxH = Math.max(maxH, n); pile(n, (i - (ns - 1) / 2) * D * 1.28, (rnd() - 0.5) * D * 0.5, i * 3); }
+    W = ns * d * 1.28; H = maxH * thick; Dp = d * 1.5;
+  } else if (layout === 'grid') {
+    const cols = Math.ceil(Math.sqrt(count * 1.5)), rows = Math.ceil(count / cols), gp = D * 1.12;
+    for (let i = 0; i < count; i++) { const o = flat(make(i)); const h = new THREE.Group(); h.position.set((i % cols - (cols - 1) / 2) * gp, T / 2, (Math.floor(i / cols) - (rows - 1) / 2) * gp); h.add(o); shadow(h, d * 1.05, d * 1.05, T / 2); g.add(h); }
+    W = cols * d * 1.12; Dp = rows * d * 1.12;
+  } else {
+    const Aw = area.w * CM, Ad = area.d * CM, placed = [];
+    for (let i = 0; i < count; i++) {
+      let best = null; for (let t = 0; t < 80; t++) { const x = (rnd() - 0.5) * Aw, z = (rnd() - 0.5) * Ad; let dm = 1e9; for (const q of placed) dm = Math.min(dm, Math.hypot(q.x - x, q.z - z)); if (!best || dm > best.d) best = { x, z, d: dm }; if (dm > D * 1.15) break; }
+      placed.push(best); const up = rnd() < 0.7, h = new THREE.Group(); h.position.set(best.x, T / 2, best.z); h.rotation.y = rnd() * Math.PI * 2; const o = flat(make(i)); if (!up) o.rotation.x = Math.PI / 2; h.add(o); shadow(h, d * 1.05, d * 1.05, T / 2); g.add(h);
+    }
+    W = area.w; Dp = area.d;
+  }
+  root.userData.ownShadow = true; root.userData.minEl = 24; root.userData.size = { w: W, h: Math.max(H, 3), d: Dp, foot: { w: W, d: Dp } }; return root;
+}
+
+/* ---- meeples ---------------------------------------------------------------------------------- */
+function meepleShape(h) {
+  const s = new THREE.Shape(), P = (x, y) => [x * h, y * h];
+  const m = (x, y) => s.moveTo(...P(x, y)), l = (x, y) => s.lineTo(...P(x, y)), q = (a, b, x, y) => s.quadraticCurveTo(...P(a, b), ...P(x, y)), c = (a, b, c2, d2, x, y) => s.bezierCurveTo(...P(a, b), ...P(c2, d2), ...P(x, y));
+  m(-0.30, 0); l(-0.08, 0); q(-0.03, 0.14, 0, 0.18); q(0.03, 0.14, 0.08, 0); l(0.30, 0); q(0.24, 0.22, 0.20, 0.40); q(0.34, 0.44, 0.46, 0.50); q(0.52, 0.56, 0.44, 0.62); q(0.30, 0.66, 0.15, 0.64); q(0.17, 0.72, 0.15, 0.78);
+  c(0.20, 0.88, 0.14, 1.0, 0, 1.0); c(-0.14, 1.0, -0.20, 0.88, -0.15, 0.78); q(-0.17, 0.72, -0.15, 0.64); q(-0.30, 0.66, -0.44, 0.62); q(-0.52, 0.56, -0.46, 0.50); q(-0.34, 0.44, -0.20, 0.40); q(-0.24, 0.22, -0.30, 0); return s;
+}
+export function buildMeeples(world, { size = 24, thick = 0.5, colors = ['#c1272d'], count = 3, layout = 'row', area = { w: 250, d: 160 }, seed = 9 }) {
+  const root = new THREE.Group(), rnd = rng(seed), h = size * CM, depth = h * thick, bev = h * 0.06;
+  const geo = new THREE.ExtrudeGeometry(meepleShape(h), { depth: depth - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 4, curveSegments: 14 }); geo.translate(0, bev, -(depth - bev * 2) / 2);
+  const mats = colors.map(c => world.material(null, new THREE.Color(c).getHex(), 'wood')); const place = [];
+  if (layout === 'row') for (let i = 0; i < count; i++) place.push({ x: (i - (count - 1) / 2) * h * 0.95, z: (rnd() - 0.5) * h * 0.25, ry: (rnd() - 0.5) * 0.5 });
+  else if (layout === 'cluster') for (let i = 0; i < count; i++) { const a = i / count * Math.PI * 2 + 0.5, r = count > 1 ? h * (0.55 + 0.35 * (i % 2)) : 0; place.push({ x: Math.cos(a) * r, z: Math.sin(a) * r * 0.8, ry: (rnd() - 0.5) * 1.4 }); }
+  else { const Aw = area.w * CM, Ad = area.d * CM, pl = []; for (let i = 0; i < count; i++) { let best = null; for (let t = 0; t < 60; t++) { const x = (rnd() - 0.5) * Aw, z = (rnd() - 0.5) * Ad; let dm = 1e9; for (const q of pl) dm = Math.min(dm, Math.hypot(q.x - x, q.z - z)); if (!best || dm > best.d) best = { x, z, d: dm }; if (dm > h * 0.9) break; } pl.push(best); place.push({ x: best.x, z: best.z, ry: rnd() * Math.PI * 2 }); } }
+  place.forEach((p, i) => { const hd = new THREE.Group(); hd.position.set(p.x, 0, p.z); hd.rotation.y = p.ry; hd.add(new THREE.Mesh(geo, mats[i % mats.length])); const s = world.makeShadow({ w: size * 0.8, d: size * 0.5 }); s.position.y = 0.004; hd.add(s); root.add(hd); });
+  const W = layout === 'row' ? count * size * 0.95 : layout === 'cluster' ? size * 2.4 : area.w, D = layout === 'scatter' ? area.d : layout === 'cluster' ? size * 2 : size * 0.8;
+  root.userData.ownShadow = true; root.userData.minEl = 14; root.userData.size = { w: W, h: size, d: D, foot: { w: W, d: D } }; return root;
+}
+
+/* ---- your own 3D figurines (GLB or STL) --------------------------------------------------------- */
+export function buildFigurines(world, { model, size = 30, colors = null, swap = false, count = 1, layout = 'row', area = { w: 250, d: 160 }, seed = 3 }) {
+  const root = new THREE.Group(), rnd = rng(seed), Hc = size * CM;
+  const stl = model.kind === 'stl', rot = stl ? !swap : swap;
+  const mk = i => {
+    const inner = model.object ? model.object.clone(true) : new THREE.Mesh(model.geometry, world.material(null, new THREE.Color((colors && colors[i % colors.length]) || '#c8c4bb').getHex(), 'wood'));
+    if (model.object && colors) inner.traverse(o => { if (o.isMesh) o.material = world.material(null, new THREE.Color(colors[i % colors.length]).getHex(), 'wood'); });
+    const w = new THREE.Group(); if (rot) inner.rotation.x = -Math.PI / 2; w.add(inner); return w;
+  };
+  const probe = mk(0); probe.updateMatrixWorld(true); const b0 = new THREE.Box3().setFromObject(probe), k = Hc / Math.max(1e-6, b0.max.y - b0.min.y);
+  const fit = w => { w.scale.setScalar(k); w.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(w); w.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); };
+  fit(probe); const pb = new THREE.Box3().setFromObject(probe), fw = (pb.max.x - pb.min.x) / CM, fd = (pb.max.z - pb.min.z) / CM; const cell = Math.max(fw, fd) * 1.12;
+  const place = [];
+  if (layout === 'row') for (let i = 0; i < count; i++) place.push({ x: (i - (count - 1) / 2) * cell * CM, z: (rnd() - 0.5) * cell * CM * 0.2, ry: (rnd() - 0.5) * 0.5 });
+  else if (layout === 'cluster') for (let i = 0; i < count; i++) { const a = i / count * Math.PI * 2 + 0.5, r = count > 1 ? cell * CM * (0.6 + 0.35 * (i % 2)) : 0; place.push({ x: Math.cos(a) * r, z: Math.sin(a) * r * 0.8, ry: (rnd() - 0.5) * 1.4 }); }
+  else { const Aw = area.w * CM, Ad = area.d * CM, pl = []; for (let i = 0; i < count; i++) { let best = null; for (let t = 0; t < 60; t++) { const x = (rnd() - 0.5) * Aw, z = (rnd() - 0.5) * Ad; let dm = 1e9; for (const q of pl) dm = Math.min(dm, Math.hypot(q.x - x, q.z - z)); if (!best || dm > best.d) best = { x, z, d: dm }; if (dm > cell * CM * 0.9) break; } pl.push(best); place.push({ x: best.x, z: best.z, ry: rnd() * Math.PI * 2 }); } }
+  place.forEach((p, i) => { const hd = new THREE.Group(); hd.position.set(p.x, 0, p.z); hd.rotation.y = p.ry; const m = i ? mk(i) : probe; if (i) fit(m); hd.add(m); const sh = world.makeShadow({ w: fw * 1.1, d: fd * 1.1 }); sh.position.y = 0.004; hd.add(sh); root.add(hd); });
+  const W = layout === 'row' ? count * cell : layout === 'cluster' ? cell * 2.6 : area.w, D = layout === 'scatter' ? area.d : layout === 'cluster' ? cell * 2.2 : fd * 1.2;
+  root.userData.ownShadow = true; root.userData.minEl = 14; root.userData.size = { w: W, h: size, d: D, foot: { w: W, d: D } }; return root;
+}
+
 function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 /* box of everything solid in a body, ignoring shadow planes */
 const _tb = new THREE.Box3();
