@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Check PDF print readiness and explore typography, fonts and text sizes across every page. Runs entirely in your browser.">
   <title>PrintWorks — PDF Preflight & Typography Explorer</title>
-  <link rel="stylesheet" href="styles.css?v=2.16">
+  <link rel="stylesheet" href="styles.css?v=2.17">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
   <script src="js/colour.js" defer></script>
@@ -19,8 +19,8 @@
   <script src="js/preflight.js" defer></script>
   <script src="js/preflight-ui.js" defer></script>
   <script src="app.js" defer></script>
-  <script src="js/font-alternatives.js?v=2.16" defer></script>
-  <script src="js/pdf-typography.js?v=2.16" defer></script>
+  <script src="js/font-alternatives.js?v=2.17" defer></script>
+  <script src="js/pdf-typography.js?v=2.17" defer></script>
 </head>
 <body>
   <div id="pwLoadingOverlay" class="pw-loading-overlay active" aria-live="polite" aria-busy="true">
@@ -39,7 +39,7 @@
       <button class="pw-tool-tab" type="button" data-tool-tab="gridmaker">PDF Grid Maker</button>
       <button class="pw-tool-tab" type="button" data-tool-tab="world">3D World</button>
     </nav>
-    <div class="version">v2.16</div>
+    <div class="version">v2.17</div>
   </header>
 
   <main id="printworksTool" class="pw-tab-panel">
@@ -293,7 +293,7 @@
 
     <section class="how">
       <div>
-        <p class="eyebrow">VERSION 2.16</p>
+        <p class="eyebrow">VERSION 2.17</p>
         <h2>What it does</h2>
       </div>
       <div class="how-grid">
@@ -310,10 +310,10 @@
   </main>
 
   <main id="worldTool" class="pw-tab-panel pw-grid-shell" hidden>
-    <iframe class="pw-grid-frame" data-src="world.html?v=2.16" title="PrintWorks 3D World" allow="fullscreen"></iframe>
+    <iframe class="pw-grid-frame" data-src="world.html?v=2.17" title="PrintWorks 3D World" allow="fullscreen"></iframe>
   </main>
 
-  <footer>Printworks © Gunpowder Studios 2026 · v2.16 · <a href="https://www.gunpowderstudios.co.uk/apps/">More apps from Gunpowder Studios</a></footer>
+  <footer>Printworks © Gunpowder Studios 2026 · v2.17 · <a href="https://www.gunpowderstudios.co.uk/apps/">More apps from Gunpowder Studios</a></footer>
 <script>
   (() => {
     const overlay=document.getElementById('pwLoadingOverlay');

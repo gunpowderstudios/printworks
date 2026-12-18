@@ -1,5 +1,10 @@
 # Changelog
 
+## PrintWorks 2.17 — 2026-12-18
+
+### Changed
+- The opening scene (example box and dwarf, white floor) now has a **Strong** reflection. Strong is the default for new scenes.
+
 ## PrintWorks 2.16 — 2026-12-18
 
 ### Changed
