@@ -208,7 +208,7 @@
         const get = k => { const mm = new RegExp('/' + k + '\\s+(/?[A-Za-z0-9]+)').exec(header); return mm ? mm[1] : null; };
         ops.push({ op: 'BI', args: [parseFloat(get('W') || get('Width')) || 0, parseFloat(get('H') || get('Height')) || 0, { n: (get('CS') || get('ColorSpace') || '').replace('/', '') }] });
         i = m ? m.index + m[0].length : n; operands = [];
-      } else { ops.push({ op: tok, args: operands }); operands = []; }
+      } else { ops.push({ op: tok, args: operands, p: j - tok.length, e: j }); operands = []; }
     }
     return ops;
   }

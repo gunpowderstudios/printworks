@@ -1,5 +1,14 @@
 # Changelog
 
+## PrintWorks 2.6 — 2026-12-18
+
+### Added
+- **3D World** tab. Upload an InDesign box PDF and get a realistic 3D view you can turn, light and export as a hi-res transparent PNG for the team or social media. Printer dielines (die cut / bleed / safety spot colours) are detected automatically, the front, sides and top/bottom panels are cut out, and the dieline is hidden. Other box sizes work, and panels can be adjusted by hand.
+- Downloadable blank panel template PDF for any box size (front, back and sides), which reads back in automatically.
+- Also visualises playing cards (fan, spread, stack), dice and rule booklets.
+- Finishes (matte, satin, gloss, soft-touch), lighting presets, camera angles, turntable, soft floor shadow, transparent or coloured background.
+- Everything runs in the browser; three.js is bundled locally (js/vendor).
+
 ## PrintWorks 2.5 — 2026-11-15
 
 ### Added

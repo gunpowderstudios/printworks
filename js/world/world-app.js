@@ -1,0 +1,298 @@
+/* 3D World: the page's logic. */
+import { World3D, buildBox, buildBooklet, buildCards, buildDice, VIEWS } from './world-3d.js';
+import * as P from './world-pdf.js';
+
+const $ = id => document.getElementById(id);
+const K = P.PT_TO_MM;
+const FACES = [
+  { id: 'front', label: 'Front', color: '#c2410c' }, { id: 'back', label: 'Back', color: '#1d4ed8' },
+  { id: 'left', label: 'Left side', color: '#15803d' }, { id: 'right', label: 'Right side', color: '#a21caf' },
+  { id: 'top', label: 'Top', color: '#b45309' }, { id: 'bottom', label: 'Bottom', color: '#0e7490' }
+];
+const BG = { transparent: '#ffffff', white: '#ffffff', warm: '#efe9dc', grey: '#8b8f93', dark: '#15171a' };
+
+const world = new World3D($('stage'), { onBg: v => { $('stage').className = 'stage bg-' + v; } });
+window.__world = world; window.__lib = { buildBox, buildBooklet, buildCards, buildDice }; // handy for testing
+
+const S = { product: 'box', info: null, r: null, rRaw: null, name: '', box: { w: 207, h: 207, d: 50, faces: {} }, cache: new Map(), token: 0, built: false, spin: false };
+
+/* ---------------------------------------------------------------- helpers */
+const busy = t => { $('busyText').textContent = t || 'Working…'; $('busy').classList.toggle('on', !!t); };
+const note = (id, text, kind = '') => { const e = $(id); e.textContent = text; e.className = 'note ' + kind; };
+const mm = r => ({ w: (r.x1 - r.x0) * K, h: (r.y1 - r.y0) * K });
+const debounce = (f, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
+const pageRect = (info, i) => { // trim box if the PDF has one, otherwise the whole page
+  const pg = info.doc.getPage(i); const t = pg.getTrimBox(), m = pg.getCropBox ? pg.getCropBox() : pg.getMediaBox();
+  const same = Math.abs(t.x - m.x) < 0.1 && Math.abs(t.y - m.y) < 0.1 && Math.abs(t.width - m.width) < 0.1 && Math.abs(t.height - m.height) < 0.1;
+  const b = same ? m : t; return { x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height };
+};
+const parsePages = (txt, max) => {
+  const out = []; for (const part of String(txt).split(/[,\s]+/).filter(Boolean)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part); if (!m) continue; const a = +m[1], b = m[2] ? +m[2] : a;
+    for (let i = Math.min(a, b); i <= Math.max(a, b) && i <= max; i++) if (i >= 1) out.push(i - 1);
+  } return out;
+};
+const quality = () => +$('quality').value;
+
+/* ---------------------------------------------------------------- opening a PDF */
+async function loadFile(file) {
+  if (!file) return;
+  busy('Reading ' + file.name);
+  try {
+    S.cache.clear(); S.name = file.name.replace(/\.pdf$/i, '');
+    S.info = await P.openPdf(file, busy);
+    detectTemplate(S.info);
+    S.r = null; S.rRaw = null; await ensureRenderer();
+    $('dropHint').textContent = file.name + ' · ' + S.info.pages.length + ' page' + (S.info.pages.length === 1 ? '' : 's') + '. Drop another PDF to replace it.';
+    fillPageSelects(); autoAssign(); await rebuild(true);
+  } catch (e) { console.error(e); note('pdfNote', 'Could not read that PDF: ' + (e.message || e), 'bad'); busy(''); }
+}
+async function ensureRenderer() {
+  const hide = $('hideDie').checked ? ['cut', 'bleed', 'safety', 'guide'] : [];
+  const key = hide.join();
+  if (S.r && S.rKey === key) return;
+  busy('Preparing the artwork'); S.r = await P.openRenderer(S.info, hide); S.rKey = key; S.cache.clear();
+}
+async function ensureRaw() {
+  if (S.rRaw) return S.rRaw; const pdfjs = await P.getPdfJs(); S.rRaw = await pdfjs.getDocument({ data: S.info.bytes.slice() }).promise; return S.rRaw;
+}
+
+/* A template made by "Download panel template" carries its sizes, so it can be read back. */
+function detectTemplate(info) {
+  try {
+    const m = /PW-PANELS W=([\d.]+);H=([\d.]+);D=([\d.]+)/.exec(info.doc.getSubject() || ''); if (!m) return;
+    const [W, H, D] = [+m[1], +m[2], +m[3]], M = 40, pt = v => v / K;
+    const front = { x0: pt(M + D), y0: pt(M + D), x1: pt(M + D + W), y1: pt(M + D + H) };
+    info.pages[0].detect = { arms: 4, front, left: { x0: pt(M), x1: pt(M + D), y0: front.y0, y1: front.y1 }, right: { x0: front.x1, x1: pt(M + D + W + D), y0: front.y0, y1: front.y1 }, bottom: { x0: front.x0, x1: front.x1, y0: pt(M), y1: front.y0 }, top: { x0: front.x0, x1: front.x1, y0: front.y1, y1: pt(M + D + H + D) } };
+    if (info.pages[1]) info.pages[1].detect = { arms: 0, front: { x0: pt(M), y0: pt(M), x1: pt(M + W), y1: pt(M + H) } };
+    info.fromTemplate = true;
+  } catch (e) { /* not a template */ }
+}
+
+/* ---------------------------------------------------------------- box: which part of which page is which face */
+function autoAssign() {
+  const info = S.info, pages = info.pages, faces = {}; const b = S.box;
+  const lid = pages.findIndex(p => p.detect && p.detect.arms >= 3);
+  let msg = '', kind = '';
+  if (lid >= 0) {
+    const d = pages[lid].detect; faces.front = { page: lid, rect: d.front, rot: 0 };
+    for (const k of ['left', 'right', 'top', 'bottom']) if (d[k]) faces[k] = { page: lid, rect: d[k], rot: 0 };
+    const f = mm(d.front); const depths = []; if (d.left) depths.push(mm(d.left).w); if (d.right) depths.push(mm(d.right).w); if (d.top) depths.push(mm(d.top).h); if (d.bottom) depths.push(mm(d.bottom).h);
+    b.w = round1(f.w); b.h = round1(f.h); b.d = round1(depths.length ? depths.reduce((x, y) => x + y, 0) / depths.length : 30);
+    const back = pages.findIndex((p, i) => i !== lid && p.detect && p.detect.front);
+    if (back >= 0) faces.back = { page: back, rect: pages[back].detect.front, rot: 0 };
+    msg = (info.fromTemplate ? 'Panel template found. ' : 'Dieline found. ') + 'Front ' + b.w + ' × ' + b.h + ' mm, depth ' + b.d + ' mm' + (back >= 0 ? ', back from page ' + (back + 1) + '.' : '. There is no back panel on another page, so the back is plain card.');
+    kind = 'good';
+  } else {
+    faces.front = { page: 0, rect: pageRect(info, 0), rot: 0 }; const f = mm(faces.front.rect); b.w = round1(f.w); b.h = round1(f.h); b.d = 30;
+    msg = 'No dieline found, so page 1 is used as the front. Use "Edit panels on the page" to mark the other faces, or set the sizes by hand.'; kind = 'warn';
+  }
+  b.faces = faces; writeDims(); renderFaceTable(); note('pdfNote', msg, kind);
+}
+const round1 = v => Math.round(v * 10) / 10;
+function writeDims() { $('dw').value = S.box.w; $('dh').value = S.box.h; $('dd').value = S.box.d; }
+
+function fillPageSelects() {
+  const n = S.info.pages.length; const opt = (i, extra = '') => `<option value="${i}">Page ${i + 1}${extra}</option>`;
+  const all = Array.from({ length: n }, (_, i) => opt(i)).join('');
+  $('bkFront').innerHTML = all; $('bkBack').innerHTML = all; $('bkBack').value = String(n - 1);
+  $('cdBack').innerHTML = '<option value="-1">Plain white back</option>' + all; $('cdBack').value = n > 1 ? String(n - 1) : '-1';
+  $('cdFronts').value = n > 1 ? '1-' + Math.min(5, n - 1) : '1';
+  const r = pageRect(S.info, 0), f = mm(r); $('bkW').value = round1(f.w); $('bkH').value = round1(f.h); $('bkT').value = round1(Math.max(1, n * 0.1));
+  $('cdW').value = round1(f.w); $('cdH').value = round1(f.h);
+}
+
+function renderFaceTable() {
+  const n = S.info ? S.info.pages.length : 0; const t = $('faceTable'); t.innerHTML = '';
+  for (const f of FACES) {
+    const a = S.box.faces[f.id]; const tr = document.createElement('tr');
+    const pages = ['<option value="-1">Plain card</option>'].concat(Array.from({ length: Math.min(n, 400) }, (_, i) => `<option value="${i}"${a && a.page === i ? ' selected' : ''}>Page ${i + 1}</option>`)).join('');
+    const size = a ? mm(a.rect) : null;
+    tr.innerHTML = `<td class="face-name"><span class="dot" style="background:${f.color}"></span>${f.label}</td><td><select data-face="${f.id}" data-k="page" ${n ? '' : 'disabled'}>${pages}</select></td><td><select data-face="${f.id}" data-k="rot" title="Turn this panel" ${a ? '' : 'disabled'}>${[0, 90, 180, 270].map(r => `<option value="${r}"${a && (a.rot || 0) === r ? ' selected' : ''}>${r}°</option>`).join('')}</select></td><td class="note" style="margin:0">${size ? round1(size.w) + '×' + round1(size.h) : ''}</td>`;
+    t.appendChild(tr);
+  }
+}
+$('faceTable').addEventListener('change', e => {
+  const sel = e.target.closest('select'); if (!sel) return; const id = sel.dataset.face, k = sel.dataset.k; const faces = S.box.faces;
+  if (k === 'page') {
+    const pi = +sel.value; if (pi < 0) { delete faces[id]; } else {
+      const det = S.info.pages[pi].detect; const r = (det && (id === 'back' ? det.front : det[id])) || (id === 'front' && det && det.front) || pageRect(S.info, pi);
+      faces[id] = { page: pi, rect: r, rot: 0 };
+    }
+  } else if (faces[id]) faces[id].rot = +sel.value;
+  renderFaceTable(); rebuildSoon();
+});
+for (const id of ['dw', 'dh', 'dd']) $(id).addEventListener('input', () => { S.box.w = +$('dw').value || 1; S.box.h = +$('dh').value || 1; S.box.d = +$('dd').value || 1; rebuildSoon(false); });
+
+/* ---------------------------------------------------------------- face canvases */
+async function faceCanvas(f, pxPerMm) {
+  const r = f.rect, sz = mm(r), px = Math.max(64, Math.round(pxPerMm * Math.max(sz.w, sz.h)));
+  const key = [S.rKey, f.page, r.x0.toFixed(1), r.y0.toFixed(1), r.x1.toFixed(1), r.y1.toFixed(1), px, f.rot || 0].join('|');
+  if (S.cache.has(key)) return S.cache.get(key);
+  const c = P.orient(await P.renderRect(S.r, f.page, r, px), f.rot || 0); S.cache.set(key, c);
+  if (S.cache.size > 24) S.cache.delete(S.cache.keys().next().value);
+  return c;
+}
+
+/* ---------------------------------------------------------------- building each product */
+let rebuildToken = 0;
+async function rebuild(frame = false, renderArt = true) {
+  const my = ++rebuildToken; if (!S.info && S.product !== 'dice') { return; }
+  busy('Building the 3D model'); await new Promise(r => setTimeout(r, 20));
+  try {
+    let grp, size;
+    if (S.product === 'box') ({ grp, size } = await makeBox(my));
+    else if (S.product === 'booklet') ({ grp, size } = await makeBooklet(my));
+    else if (S.product === 'cards') ({ grp, size } = await makeCards(my));
+    else ({ grp, size } = await makeDice(my));
+    if (my !== rebuildToken) return;
+    world.footprint = size.foot; world.setProduct(grp, size);
+    if (frame || !S.built) { world.view('left', false); } else world.refit();
+    S.built = true; $('empty').style.display = 'none'; $('hint').hidden = false; $('exportBtn').disabled = false; world.renderNow();
+  } catch (e) { console.error(e); note('boxNote', 'Something went wrong: ' + (e.message || e), 'bad'); }
+  finally { if (my === rebuildToken) busy(''); }
+}
+const rebuildSoon = debounce((art = true) => rebuild(false, art), 260);
+
+async function makeBox(my) {
+  await ensureRenderer(); const b = S.box; const pxMm = quality() / Math.max(b.w, b.h); const faces = {};
+  for (const f of FACES) { const a = b.faces[f.id]; if (a) { busy('Rendering the ' + f.label.toLowerCase() + ' artwork'); faces[f.id] = await faceCanvas(a, pxMm); if (my !== rebuildToken) throw new Error('cancelled'); } }
+  const front = b.faces.front; note('boxNote', front ? '' : 'Choose which page is the front.', front ? '' : 'warn');
+  return { grp: buildBox(world, { w: b.w, h: b.h, d: b.d, faces }), size: { w: b.w, h: b.h, d: b.d, foot: { w: b.w, d: b.d } } };
+}
+async function makeBooklet(my) {
+  await ensureRenderer(); const w = +$('bkW').value || 148, h = +$('bkH').value || 210, t = +$('bkT').value || 3; const px = quality();
+  const fi = +$('bkFront').value, bi = +$('bkBack').value;
+  busy('Rendering the covers'); const front = await P.renderRect(S.r, fi, pageRect(S.info, fi), px);
+  const back = bi !== fi ? await P.renderRect(S.r, bi, pageRect(S.info, bi), px) : front;
+  return { grp: buildBooklet(world, { w, h, t, front, back }), size: { w, h, d: t, foot: { w, d: Math.max(t, 6) } } };
+}
+async function makeCards(my) {
+  await ensureRenderer(); const w = +$('cdW').value || 63, h = +$('cdH').value || 88, r = +$('cdR').value || 3; const n = S.info.pages.length;
+  const pages = parsePages($('cdFronts').value, n).slice(0, 12); if (!pages.length) pages.push(0);
+  const px = Math.round(quality() / 2); const bi = +$('cdBack').value;
+  const backC = bi >= 0 ? await P.renderRect(S.r, bi, pageRect(S.info, bi), px) : null; const cards = [];
+  for (const p of pages) { busy('Rendering card ' + (cards.length + 1) + ' of ' + pages.length); cards.push({ front: await P.renderRect(S.r, p, pageRect(S.info, p), px), back: backC }); }
+  const layout = $('cdLayout').value;
+  if (layout === 'stack') { const total = Math.max(2, Math.min(120, +$('cdStackN').value || 40)); const top = cards[0]; cards.length = 0; for (let i = 0; i < total; i++) cards.push(i === total - 1 ? top : { front: null, back: top.back }); }
+  const spread = layout === 'spread' ? w * cards.length * 1.08 : layout === 'fan' ? h * 1.1 : w;
+  return { grp: buildCards(world, { w, h, radius: r, cards, layout }), size: layout === 'stack' ? { w, h: Math.max(8, cards.length * 0.33), d: h, foot: { w: w * 1.05, d: h * 1.05 } } : { w: spread, h: h * (layout === 'fan' ? 1.15 : 1), d: Math.max(6, cards.length * 0.35), foot: { w: spread * 0.9, d: Math.max(h * 0.18, 8) } } };
+}
+async function makeDice(my) {
+  const size = +$('dcSize').value || 16; let faces = null;
+  if ($('dcPdf').value === 'pdf' && S.info) {
+    await ensureRenderer(); faces = []; for (let i = 0; i < 6; i++) { const pi = Math.min(i, S.info.pages.length - 1); busy('Rendering die face ' + (i + 1)); faces.push(await P.renderRect(S.r, pi, pageRect(S.info, pi), 768)); }
+  }
+  const count = +$('dcCount').value; const span = count > 1 ? size * 2.4 : size;
+  return { grp: buildDice(world, { size, radius: size * 0.13, body: $('dcBody').value, pip: $('dcPip').value, faces, count }), size: { w: span, h: size * 1.4, d: size * 1.6, foot: { w: span * 0.9, d: size * 1.8 } } };
+}
+
+/* ---------------------------------------------------------------- product switch */
+function setProduct(p) {
+  S.product = p; S.built = false; document.querySelectorAll('#productSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  $('boxSection').hidden = p !== 'box'; $('bookletSection').hidden = p !== 'booklet'; $('cardsSection').hidden = p !== 'cards'; $('diceSection').hidden = p !== 'dice';
+  $('artSection').hidden = false;
+  $('dropHint').textContent = S.info ? S.name + ' · ' + S.info.pages.length + ' pages. Drop another PDF to replace it.' : p === 'box' ? "A printer's box dieline works as it is. Dieline lines are found and hidden for you." : p === 'dice' ? 'Optional: a PDF whose pages 1–6 are the die faces.' : 'Each page of the PDF is used as a face.';
+  if (S.info || p === 'dice') rebuild(true); else { $('empty').style.display = ''; $('exportBtn').disabled = true; }
+}
+document.querySelectorAll('#productSeg button').forEach(b => b.addEventListener('click', () => setProduct(b.dataset.p)));
+
+/* ---------------------------------------------------------------- drop zone */
+const drop = $('drop'), fileIn = $('file');
+drop.addEventListener('click', () => fileIn.click());
+fileIn.addEventListener('change', () => { loadFile(fileIn.files[0]); fileIn.value = ''; });
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+window.addEventListener('dragover', e => e.preventDefault()); window.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files[0] && /pdf$/i.test(e.dataTransfer.files[0].name)) loadFile(e.dataTransfer.files[0]); });
+$('hideDie').addEventListener('change', () => { if (S.info) rebuild(false); });
+
+/* ---------------------------------------------------------------- look controls */
+$('finish').addEventListener('change', e => world.setOption('finish', e.target.value));
+$('light').addEventListener('change', e => world.setOption('light', e.target.value));
+$('shadow').addEventListener('input', e => { $('shadowOut').textContent = e.target.value; world.setOption('shadow', e.target.value / 100); });
+$('lens').addEventListener('input', e => { $('lensOut').textContent = e.target.value + '°'; world.setLens(+e.target.value); });
+$('bg').addEventListener('change', e => world.setOption('bg', e.target.value));
+$('quality').addEventListener('change', () => { S.cache.clear(); if (S.info) rebuild(false); });
+$('exMargin').addEventListener('input', e => { $('exMarginOut').textContent = e.target.value + '%'; });
+['bkFront', 'bkBack', 'bkW', 'bkH', 'bkT', 'cdFronts', 'cdBack', 'cdLayout', 'cdW', 'cdH', 'cdR', 'cdStackN', 'dcBody', 'dcPip', 'dcSize', 'dcCount', 'dcPdf'].forEach(id => $(id).addEventListener('input', () => rebuildSoon()));
+const vb = $('viewbar');
+for (const [k, v] of Object.entries(VIEWS)) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = v.label; b.onclick = () => world.view(k); vb.appendChild(b); }
+{ const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Turntable'; b.onclick = () => { S.spin = !S.spin; world.spin(S.spin); b.style.background = S.spin ? '#172019' : ''; b.style.color = S.spin ? '#fff' : ''; }; vb.appendChild(b); }
+
+/* ---------------------------------------------------------------- download */
+$('exportBtn').addEventListener('click', async () => {
+  const mode = $('exBg').value; const bgKey = $('bg').value;
+  try {
+    busy('Rendering…');
+    const res = await world.exportPNG({ longSide: +$('exSize').value, margin: +$('exMargin').value, square: $('exSquare').checked, transparent: mode === 'transparent', bg: mode === 'white' ? '#ffffff' : BG[bgKey], onProgress: busy });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(res.blob); a.download = (S.name || '3d-world') + '-' + S.product + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    note('exNote', 'Saved ' + res.width + ' × ' + res.height + ' px PNG' + (mode === 'transparent' ? ' with a transparent background.' : '.'), 'good');
+  } catch (e) { console.error(e); note('exNote', 'Could not render: ' + (e.message || e) + '. Try a smaller size.', 'bad'); }
+  finally { busy(''); }
+});
+window.__export = o => world.exportPNG(o);
+
+/* ---------------------------------------------------------------- panel map editor */
+const modal = $('mapModal'); let mapPage = 0, mapScale = 1, mapDims = null;
+$('editMap').addEventListener('click', async () => {
+  if (!S.info) { note('boxNote', 'Drop in a PDF first.', 'warn'); return; }
+  modal.hidden = false; const f = Object.values(S.box.faces)[0]; mapPage = f ? f.page : 0; await drawMap();
+});
+$('mapClose').addEventListener('click', () => { modal.hidden = true; syncSizeFromFaces(); renderFaceTable(); rebuild(false); });
+async function drawMap() {
+  const n = S.info.pages.length; const tabs = $('mapTabs'); tabs.innerHTML = '';
+  const used = [...new Set(Object.values(S.box.faces).map(f => f.page))].sort((a, b) => a - b); if (!used.includes(mapPage)) used.push(mapPage);
+  for (const p of used.slice(0, 8)) { const b = document.createElement('button'); b.textContent = 'Page ' + (p + 1); b.className = p === mapPage ? 'on' : ''; b.onclick = () => { mapPage = p; drawMap(); }; tabs.appendChild(b); }
+  const raw = await ensureRaw(); const prev = await P.renderPreview(raw, mapPage, 1100); mapScale = prev.scale; mapDims = prev;
+  const cv = $('mapCanvas'); cv.width = prev.canvas.width; cv.height = prev.canvas.height; cv.getContext('2d').drawImage(prev.canvas, 0, 0);
+  const st = $('mapStage'); st.querySelectorAll('.mrect').forEach(e => e.remove());
+  for (const f of FACES) { const a = S.box.faces[f.id]; if (!a || a.page !== mapPage) continue; const el = document.createElement('div'); el.className = 'mrect'; el.dataset.face = f.id; el.style.color = f.color; el.style.borderColor = f.color; el.style.background = f.color + '22';
+    el.innerHTML = `<b style="background:${f.color}">${f.label}</b><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>`; st.appendChild(el); placeRect(el, a.rect); wireRect(el, a); }
+}
+function disp() { const cv = $('mapCanvas'); return mapScale * (cv.clientWidth / cv.width); }
+function placeRect(el, r) { const k = disp(), H = mapDims.height; el.style.left = r.x0 * k + 'px'; el.style.top = (H - r.y1) * k + 'px'; el.style.width = (r.x1 - r.x0) * k + 'px'; el.style.height = (r.y1 - r.y0) * k + 'px'; }
+function wireRect(el, a) {
+  el.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); el.setPointerCapture(ev.pointerId); const corner = ev.target.tagName === 'I' ? ev.target.className : 'move'; const k = disp(); const sx = ev.clientX, sy = ev.clientY; const r0 = { ...a.rect };
+    const mv = e => {
+      const dx = (e.clientX - sx) / k, dy = -(e.clientY - sy) / k; const r = { ...r0 };
+      if (corner === 'move') { r.x0 += dx; r.x1 += dx; r.y0 += dy; r.y1 += dy; }
+      if (corner === 'tl') { r.x0 += dx; r.y1 += dy; } if (corner === 'tr') { r.x1 += dx; r.y1 += dy; } if (corner === 'bl') { r.x0 += dx; r.y0 += dy; } if (corner === 'br') { r.x1 += dx; r.y0 += dy; }
+      if (r.x1 - r.x0 < 10 || r.y1 - r.y0 < 10) return; a.rect = r; placeRect(el, r);
+    };
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  });
+}
+function syncSizeFromFaces() {
+  const f = S.box.faces, b = S.box; if (f.front) { const s = mm(f.front.rect); b.w = round1(s.w); b.h = round1(s.h); }
+  const d = []; if (f.left) d.push(mm(f.left.rect).w); if (f.right) d.push(mm(f.right.rect).w); if (f.top) d.push(mm(f.top.rect).h); if (f.bottom) d.push(mm(f.bottom.rect).h);
+  if (d.length) b.d = round1(d.reduce((x, y) => x + y, 0) / d.length); writeDims();
+}
+
+/* ---------------------------------------------------------------- blank panel template */
+$('tplBtn').addEventListener('click', async () => {
+  const L = window.PDFLib, W = +$('dw').value || 207, H = +$('dh').value || 207, D = +$('dd').value || 50, M = 40, pt = v => v / K;
+  const doc = await L.PDFDocument.create(); doc.setSubject(`PW-PANELS W=${W};H=${H};D=${D}`); doc.setTitle(`3D World panel template ${W}x${H}x${D}`); doc.setCreator('Printworks 3D World');
+  const font = await doc.embedFont(L.StandardFonts.HelveticaBold); const rgb = L.rgb;
+  const mk = (title, rects, back) => {
+    const pw = back ? W + 2 * M : W + 2 * D + 2 * M, ph = back ? H + 2 * M : H + 2 * D + 2 * M; const pg = doc.addPage([pt(pw), pt(ph)]);
+    for (const r of rects) {
+      pg.drawRectangle({ x: pt(r.x), y: pt(r.y), width: pt(r.w), height: pt(r.h), borderColor: rgb(0.1, 0.6, 0.2), borderWidth: 0.8, color: rgb(0.96, 0.98, 0.96) });
+      pg.drawRectangle({ x: pt(r.x - 3), y: pt(r.y - 3), width: pt(r.w + 6), height: pt(r.h + 6), borderColor: rgb(0.1, 0.5, 0.8), borderWidth: 0.5, borderDashArray: [3, 3] });
+      pg.drawRectangle({ x: pt(r.x + 5), y: pt(r.y + 5), width: pt(r.w - 10), height: pt(r.h - 10), borderColor: rgb(0.8, 0.2, 0.2), borderWidth: 0.4, borderDashArray: [2, 2] });
+      pg.drawText(`${r.name}  ${round1(r.w)} × ${round1(r.h)} mm`, { x: pt(r.x + 8), y: pt(r.y + r.h - 14), size: 9, font, color: rgb(0.2, 0.3, 0.25) });
+      if (r.arrow) pg.drawText('↑ up', { x: pt(r.x + r.w / 2 - 8), y: pt(r.y + r.h / 2), size: 9, font, color: rgb(0.5, 0.5, 0.5) });
+    }
+    pg.drawText(title, { x: pt(6), y: pt(6), size: 8, font, color: rgb(0.4, 0.4, 0.4) }); return pg;
+  };
+  mk('Page 1 — front and sides. Green = fold lines, blue = 3 mm bleed, red = 5 mm safe area. Fold-over sides sit around the front.', [
+    { name: 'FRONT', x: M + D, y: M + D, w: W, h: H, arrow: true }, { name: 'LEFT', x: M, y: M + D, w: D, h: H }, { name: 'RIGHT', x: M + D + W, y: M + D, w: D, h: H },
+    { name: 'TOP', x: M + D, y: M + D + H, w: W, h: D }, { name: 'BOTTOM', x: M + D, y: M, w: W, h: D }], false);
+  mk('Page 2 — back panel.', [{ name: 'BACK', x: M, y: M, w: W, h: H, arrow: true }], true);
+  const bytes = await doc.save(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = `panel-template-${W}x${H}x${D}mm.pdf`; document.body.appendChild(a); a.click(); a.remove();
+  note('boxNote', 'Template downloaded. Place your artwork into it in InDesign, export a PDF, and drop it back in here. The sizes are remembered inside the file.', 'good');
+});
+
+if (new URLSearchParams(location.search).has('demo')) setProduct('dice');

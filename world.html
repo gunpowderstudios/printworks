@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PrintWorks — 3D World</title>
+  <meta name="description" content="Turn a box dieline or flat artwork PDF into a realistic 3D picture and download it as a high-resolution transparent PNG." />
+  <script type="importmap">{"imports":{"three":"./js/vendor/three.module.min.js","three/addons/":"./js/vendor/addons/"}}</script>
+  <style>
+    :root{--bg:#f3f1ea;--panel:#fff;--ink:#172019;--muted:#667067;--green:#174b39;--green2:#0f382a;--line:#d9ddd8;--soft:#edf3ef;--danger:#9e2f2f;--accent:#c2410c;--shadow:0 14px 40px rgba(18,41,30,.10);--radius:18px}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+    .wrap{max-width:1500px;margin:0 auto;padding:18px}
+    header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:18px}
+    h1{font-size:20px;line-height:1.2;margin:0;font-weight:800}
+    .tag{margin-top:6px;color:var(--muted);font-size:14px;max-width:62ch}
+    .local{background:var(--soft);border:1px solid #ccdacf;color:var(--green2);padding:9px 12px;border-radius:999px;font-size:13px;font-weight:750;white-space:nowrap}
+    .grid{display:grid;grid-template-columns:400px 1fr;gap:20px;align-items:start}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+    .controls{padding:20px;max-height:calc(100vh - 110px);overflow-y:auto;scrollbar-gutter:stable}
+    .section{padding:16px 0;border-bottom:1px solid var(--line)}.section:first-child{padding-top:0}.section:last-child{border-bottom:0;padding-bottom:0}
+    .label{font-size:12px;font-weight:850;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+    .seg{display:flex;gap:6px;flex-wrap:wrap}
+    .seg button,.btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);padding:9px 13px;border-radius:999px;font:700 13px/1 inherit;cursor:pointer}
+    .seg button:hover,.btn:hover{border-color:#9bb0a3}
+    .seg button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+    .btn.primary{background:var(--green);border-color:var(--green);color:#fff;padding:12px 18px;font-size:14px}.btn.primary:hover{background:var(--green2)}
+    .btn:disabled{opacity:.45;cursor:not-allowed}
+    .drop{border:2px dashed #b9c7be;border-radius:14px;padding:22px 14px;text-align:center;background:#fafcfa;cursor:pointer;transition:.15s}
+    .drop.over,.drop:hover{border-color:var(--green);background:var(--soft)}
+    .drop b{display:block;font-size:15px;margin-bottom:4px}.drop span{font-size:13px;color:var(--muted)}
+    .note{font-size:13px;color:var(--muted);line-height:1.5;margin:8px 0 0}
+    .note.good{color:#256b2e}.note.warn{color:#8a5a00}.note.bad{color:var(--danger)}
+    .row{display:flex;gap:10px;align-items:center;margin:8px 0}
+    .row label{flex:0 0 112px;font-size:13px;color:var(--muted);font-weight:650}
+    .row input[type=number],.row select,.row input[type=text]{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:600 14px inherit;background:#fff;color:var(--ink)}
+    .row input[type=range]{flex:1;accent-color:var(--green)}
+    .row output{flex:0 0 46px;font-size:13px;color:var(--muted);text-align:right}
+    .row input[type=color]{width:44px;height:34px;border:1px solid var(--line);border-radius:8px;padding:2px;background:#fff}
+    .dims{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.dims label{font-size:12px;color:var(--muted);font-weight:700;display:block;margin-bottom:4px}
+    .dims input{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;font:600 14px inherit}
+    table.faces{width:100%;border-collapse:collapse;font-size:13px}
+    table.faces td{padding:5px 4px;border-top:1px solid var(--line);vertical-align:middle}
+    table.faces tr:first-child td{border-top:0}
+    table.faces select{border:1px solid var(--line);border-radius:8px;padding:5px 6px;font:600 12px inherit;max-width:100%}
+    .face-name{font-weight:800}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+    .stage-wrap{position:relative}
+    .stage{position:relative;height:calc(100vh - 150px);min-height:560px;background-color:#e8e6df;background-image:linear-gradient(45deg,#dcdad2 25%,transparent 25%),linear-gradient(-45deg,#dcdad2 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#dcdad2 75%),linear-gradient(-45deg,transparent 75%,#dcdad2 75%);background-size:24px 24px;background-position:0 0,0 12px,12px -12px,-12px 0}
+    .stage.bg-white{background:#fff}.stage.bg-grey{background:#8b8f93}.stage.bg-dark{background:#15171a}.stage.bg-warm{background:radial-gradient(ellipse at 50% 35%,#fbf8f1,#d9d2c3)}
+    .w3d-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+    .viewbar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;pointer-events:none}
+    .viewbar button{pointer-events:auto;background:rgba(255,255,255,.92);backdrop-filter:blur(4px)}
+    .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#5f675f;padding:30px;pointer-events:none}
+    .empty div{max-width:420px}.empty b{display:block;font-size:20px;color:var(--ink);margin-bottom:8px}
+    .busy{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(243,241,234,.78);font-weight:800;z-index:5;text-align:center}
+    .busy.on{display:flex}.busy span{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 22px;box-shadow:var(--shadow)}
+    .hint{position:absolute;top:12px;left:14px;font-size:12px;color:#454d46;background:rgba(255,255,255,.85);padding:6px 10px;border-radius:999px;pointer-events:none}
+    details.adv summary{cursor:pointer;font-weight:750;font-size:13px;color:var(--muted);margin:8px 0}
+    .modal{position:fixed;inset:0;background:rgba(15,20,17,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px}.modal[hidden]{display:none}
+    .modal-box{background:#fff;border-radius:18px;max-width:1000px;width:100%;max-height:94vh;overflow:auto;padding:18px}
+    .modal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}.modal-head h2{margin:0;font-size:17px}
+    .map-stage{position:relative;display:inline-block;max-width:100%;line-height:0;background:#ddd;user-select:none;touch-action:none}
+    .map-stage canvas{max-width:100%;height:auto;display:block}
+    .mrect{position:absolute;border:2px solid;cursor:move;line-height:1.2}.mrect b{position:absolute;left:0;top:0;font-size:11px;padding:1px 5px;color:#fff;white-space:nowrap;pointer-events:none}
+    .mrect i{position:absolute;width:12px;height:12px;background:#fff;border:2px solid currentColor;border-radius:3px}
+    .mrect i.tl{left:-7px;top:-7px;cursor:nwse-resize}.mrect i.br{right:-7px;bottom:-7px;cursor:nwse-resize}.mrect i.tr{right:-7px;top:-7px;cursor:nesw-resize}.mrect i.bl{left:-7px;bottom:-7px;cursor:nesw-resize}
+    @media(max-width:1000px){.grid{grid-template-columns:1fr}.controls{max-height:none}.stage{height:70vh}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>3D World</h1>
+      <div class="tag">Drop in a box dieline or flat artwork PDF and get a realistic 3D picture you can turn, light and download as a high-resolution transparent PNG. Boxes first, then booklets, cards and dice.</div>
+    </div>
+    <div class="local">Runs in your browser · nothing is uploaded</div>
+  </header>
+
+  <div class="grid">
+    <aside class="panel controls" id="controls">
+      <div class="section">
+        <div class="label">1 · What are you showing?</div>
+        <div class="seg" id="productSeg">
+          <button data-p="box" class="on">Box</button><button data-p="booklet">Booklet</button><button data-p="cards">Cards</button><button data-p="dice">Dice</button>
+        </div>
+      </div>
+
+      <div class="section" id="artSection">
+        <div class="label">2 · Artwork PDF</div>
+        <div class="drop" id="drop"><b>Drop a PDF here, or click to choose</b><span id="dropHint">A printer's box dieline works as it is. Dieline lines are found and hidden for you.</span></div>
+        <input type="file" id="file" accept=".pdf,application/pdf" hidden>
+        <p class="note" id="pdfNote"></p>
+      </div>
+
+      <div class="section" id="boxSection">
+        <div class="label">3 · Size and panels</div>
+        <div class="dims">
+          <div><label for="dw">Width mm</label><input type="number" id="dw" step="0.5" min="1" value="207"></div>
+          <div><label for="dh">Height mm</label><input type="number" id="dh" step="0.5" min="1" value="207"></div>
+          <div><label for="dd">Depth mm</label><input type="number" id="dd" step="0.5" min="1" value="50"></div>
+        </div>
+        <table class="faces" id="faceTable"></table>
+        <div class="row" style="margin-top:10px"><button class="btn" id="editMap" type="button">Edit panels on the page…</button><button class="btn" id="tplBtn" type="button" title="A blank flat layout with every panel marked, for a box that has no dieline yet">Download panel template</button></div>
+        <label class="note" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="hideDie" checked> Hide dieline lines (cut, bleed and safety) in the 3D view</label>
+        <p class="note" id="boxNote"></p>
+      </div>
+
+      <div class="section" id="bookletSection" hidden>
+        <div class="label">3 · Booklet</div>
+        <div class="row"><label for="bkFront">Front cover</label><select id="bkFront"></select></div>
+        <div class="row"><label for="bkBack">Back cover</label><select id="bkBack"></select></div>
+        <div class="dims">
+          <div><label for="bkW">Width mm</label><input type="number" id="bkW" step="0.5" value="148"></div>
+          <div><label for="bkH">Height mm</label><input type="number" id="bkH" step="0.5" value="210"></div>
+          <div><label for="bkT">Thickness mm</label><input type="number" id="bkT" step="0.1" value="3"></div>
+        </div>
+        <p class="note">Size comes from each page's trim box. Thickness is a guess from the page count (0.1 mm a page) — set your own.</p>
+      </div>
+
+      <div class="section" id="cardsSection" hidden>
+        <div class="label">3 · Cards</div>
+        <div class="row"><label for="cdFronts">Front pages</label><input type="text" id="cdFronts" value="1-5" placeholder="e.g. 1-5, 9"></div>
+        <div class="row"><label for="cdBack">Back page</label><select id="cdBack"></select></div>
+        <div class="row"><label for="cdLayout">Layout</label><select id="cdLayout"><option value="fan">Fan</option><option value="spread">Laid out in a row</option><option value="stack">Neat stack</option></select></div>
+        <div class="row"><label for="cdStackN">Stack height</label><input type="number" id="cdStackN" value="40" min="2" max="120"></div>
+        <div class="dims">
+          <div><label for="cdW">Width mm</label><input type="number" id="cdW" step="0.5" value="63"></div>
+          <div><label for="cdH">Height mm</label><input type="number" id="cdH" step="0.5" value="88"></div>
+          <div><label for="cdR">Corner mm</label><input type="number" id="cdR" step="0.5" value="3"></div>
+        </div>
+        <p class="note">Each page listed becomes one card face (up to 12). A stack shows the first front on top, with the number of cards you set.</p>
+      </div>
+
+      <div class="section" id="diceSection" hidden>
+        <div class="label">3 · Dice</div>
+        <div class="row"><label for="dcBody">Dice colour</label><input type="color" id="dcBody" value="#f7f2e8"></div>
+        <div class="row"><label for="dcPip">Spot colour</label><input type="color" id="dcPip" value="#1b1b1b"></div>
+        <div class="row"><label for="dcSize">Size mm</label><input type="number" id="dcSize" value="16" step="0.5" min="4"></div>
+        <div class="row"><label for="dcCount">How many</label><select id="dcCount"><option>1</option><option>2</option><option>3</option></select></div>
+        <div class="row"><label for="dcPdf">Face artwork</label><select id="dcPdf"><option value="pips">Standard spots</option><option value="pdf">Pages 1–6 of the PDF</option></select></div>
+      </div>
+
+      <div class="section">
+        <div class="label">Look</div>
+        <div class="row"><label for="finish">Finish</label><select id="finish"><option value="matte">Matt</option><option value="satin" selected>Satin</option><option value="gloss">Gloss</option><option value="soft">Soft-touch</option></select></div>
+        <div class="row"><label for="light">Lighting</label><select id="light"><option value="studio" selected>Studio</option><option value="soft">Soft</option><option value="dramatic">Dramatic</option></select></div>
+        <div class="row"><label for="shadow">Floor shadow</label><input type="range" id="shadow" min="0" max="100" value="50"><output id="shadowOut">50</output></div>
+        <div class="row"><label for="lens">Lens</label><input type="range" id="lens" min="8" max="45" value="22"><output id="lensOut">22°</output></div>
+        <div class="row"><label for="bg">Preview background</label><select id="bg"><option value="transparent" selected>Transparent</option><option value="white">White</option><option value="warm">Warm studio</option><option value="grey">Grey</option><option value="dark">Dark</option></select></div>
+        <div class="row"><label for="quality">Artwork detail</label><select id="quality"><option value="2048">Fast (2048 px)</option><option value="3072" selected>High (3072 px)</option><option value="4096">Max (4096 px)</option></select></div>
+      </div>
+
+      <div class="section">
+        <div class="label">Download</div>
+        <div class="row"><label for="exSize">Longest side</label><select id="exSize"><option value="2000">2000 px</option><option value="3000">3000 px</option><option value="4000" selected>4000 px</option><option value="6000">6000 px</option><option value="8000">8000 px</option></select></div>
+        <div class="row"><label for="exBg">Background</label><select id="exBg"><option value="transparent" selected>Transparent</option><option value="white">White</option><option value="preview">Same as preview</option></select></div>
+        <div class="row"><label for="exMargin">Space around</label><input type="range" id="exMargin" min="0" max="25" value="6"><output id="exMarginOut">6%</output></div>
+        <div class="row"><label for="exSquare">Square image</label><input type="checkbox" id="exSquare"></div>
+        <button class="btn primary" id="exportBtn" type="button" disabled>Download PNG</button>
+        <p class="note" id="exNote">Turn the 3D view to the angle you like, then download. Colours on screen are an approximation of print.</p>
+      </div>
+    </aside>
+
+    <section class="panel stage-wrap">
+      <div class="stage" id="stage">
+        <div class="empty" id="empty"><div><b>Your 3D preview appears here</b>Drop in a box dieline PDF on the left. Drag to turn it, scroll to zoom, right-drag to move.</div></div>
+        <div class="hint" id="hint" hidden>Drag to turn · scroll to zoom · right-drag to move</div>
+        <div class="viewbar" id="viewbar"></div>
+        <div class="busy" id="busy"><span id="busyText">Working…</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="modal" id="mapModal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h2>Panels on the page</h2><div class="seg" id="mapTabs"></div><button class="btn" id="mapClose" type="button">Done</button></div>
+    <p class="note" style="margin:0 0 10px">Each coloured box is one face of the box. Drag a box to move it, drag a corner to resize it. Boxes sit on the flat artwork as it will fold: the front in the middle and the sides around it.</p>
+    <div class="map-stage" id="mapStage"><canvas id="mapCanvas"></canvas></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="js/colour.js"></script>
+<script src="js/preflight.js"></script>
+<script type="module" src="js/world/world-app.js?v=2.6"></script>
+</body>
+</html>
