@@ -1,5 +1,14 @@
 # Changelog
 
+## PrintWorks 2.12 — 2026-12-18
+
+### Added
+- **An upload space for every part.** The box has Front, Back, Left, Right, Top and Bottom. Cards have fronts and a back. Booklets have covers and inside pages. Dice have six faces. Boards and tokens have their own spaces. Drop in or click to choose a PNG, JPG or PDF. The box shape follows your front image, and each face shows the size it should be. The box faces can be turned 90 degrees.
+- **An example box** (Bag of Dungeon, six separate face images) opens every time, so people can see how it works. Press Clear all artwork to remove it.
+
+### Changed
+- The one-PDF route (printer's dieline or pages) is still there, tucked under "Or use one printer's PDF".
+
 ## PrintWorks 2.11 — 2026-12-18
 
 ### Added

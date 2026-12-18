@@ -29,6 +29,16 @@
     .drop{border:2px dashed #b9c7be;border-radius:14px;padding:22px 14px;text-align:center;background:#fafcfa;cursor:pointer;transition:.15s}
     .drop.over,.drop:hover{border-color:var(--green);background:var(--soft)}
     .drop b{display:block;font-size:15px;margin-bottom:4px}.drop span{font-size:13px;color:var(--muted)}
+    .slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    .slot{position:relative;border:2px dashed #b9c7be;border-radius:12px;background:#fafcfa;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:pointer;overflow:hidden;transition:.15s;padding:0}
+    .slot:hover,.slot.over{border-color:var(--green);background:var(--soft)}
+    .slot.full{border-style:solid;border-color:var(--line);background:#fff}
+    .slot .thumb{position:absolute;inset:0 0 22px 0;background:center/contain no-repeat;display:flex;align-items:center;justify-content:center;font:700 12px inherit;color:var(--muted);text-align:center;padding:4px}
+    .slot .thumb.plus{font-size:26px;color:#9fb3a6}
+    .slot .nm{position:relative;width:100%;font:600 11.5px inherit;text-align:center;background:rgba(255,255,255,.94);padding:3px 2px;border-top:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .slot .x,.slot .rot{position:absolute;top:4px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:#fff;font:700 12px/20px inherit;cursor:pointer;padding:0;color:#333}
+    .slot .x{right:4px}.slot .rot{left:4px}
+    details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}details.adv summary{cursor:pointer;font:600 13px inherit;color:var(--muted)}
     .note{font-size:13px;color:var(--muted);line-height:1.5;margin:8px 0 0}
     .note.good{color:#256b2e}.note.warn{color:#8a5a00}.note.bad{color:var(--danger)}
     .row{display:flex;gap:10px;align-items:center;margin:8px 0}
@@ -87,10 +97,15 @@
       </div>
 
       <div class="section" id="artSection">
-        <div class="label">2 · Artwork PDF</div>
-        <div class="drop" id="drop"><b>Drop a PDF here, or click to choose</b><span id="dropHint">A printer's box dieline works as it is. Dieline lines are found and hidden for you.</span></div>
+        <div class="label">2 · Artwork</div>
+        <div class="slots" id="slotGrid"></div>
+        <p class="note" id="slotNote">Drop an image or PDF onto each space, or click it to choose. Each one can be a PNG, JPG or PDF.</p>
+        <button class="btn" id="removePdf" hidden>Clear all artwork</button>
+        <details class="adv" id="pdfDetails"><summary>Or use one printer's PDF (a dieline or pages)</summary>
+        <div class="drop" id="drop" style="margin-top:10px"><b>Drop a PDF here, or click to choose</b><span id="dropHint">A printer's box dieline works as it is. Dieline lines are found and hidden for you.</span></div>
         <input type="file" id="file" accept=".pdf,application/pdf" hidden>
         <p class="note" id="pdfNote"></p>
+        </details>
       </div>
 
       <div class="section" id="boxSection">
@@ -100,9 +115,11 @@
           <div><label for="dh">Height mm</label><input type="number" id="dh" step="0.5" min="1" value="207"></div>
           <div><label for="dd">Depth mm</label><input type="number" id="dd" step="0.5" min="1" value="50"></div>
         </div>
+        <details class="adv" id="advBox"><summary>Advanced: panels from a PDF</summary>
         <table class="faces" id="faceTable"></table>
         <div class="row" style="margin-top:10px"><button class="btn" id="editMap" type="button">Edit panels on the page…</button><button class="btn" id="tplBtn" type="button" title="A blank flat layout with every panel marked, for a box that has no dieline yet">Download panel template</button></div>
         <label class="note" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="hideDie" checked> Hide dieline lines (cut, bleed and safety) in the 3D view</label>
+        </details>
         <p class="note" id="boxNote"></p>
       </div>
 
@@ -274,6 +291,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.11"></script>
+<script type="module" src="js/world/world-app.js?v=2.12"></script>
 </body>
 </html>

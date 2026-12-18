@@ -16,7 +16,7 @@ const BG = { transparent: '#ffffff', white: '#ffffff', warm: '#efe9dc', grey: '#
 const world = new World3D($('stage'), { onBg: v => { $('stage').className = 'stage bg-' + v; }, onSelect: n => sceneUi(n) });
 window.__world = world; window.__lib = { buildBox, buildBooklet, buildCards, buildDice, buildBoard, buildOpenBooklet }; // handy for testing
 
-const S = { product: 'box', info: null, r: null, rRaw: null, name: '', box: { w: 207, h: 207, d: 50, faces: {} }, cache: new Map(), token: 0, built: false, spin: false, lastSize: null, counts: {}, per: {}, active: 'box', slots: {}, spreads: [] };
+const S = { product: 'box', info: null, r: null, rRaw: null, name: '', box: { w: 207, h: 207, d: 50, faces: {} }, cache: new Map(), token: 0, built: false, spin: false, lastSize: null, counts: {}, per: {}, active: 'box', slots: {}, spreads: [], slotFiles: {}, slotRot: {}, slotMap: {}, diceFaces: null };
 
 /* ---------------------------------------------------------------- helpers */
 const busy = t => { $('busyText').textContent = t || 'Working…'; $('busy').classList.toggle('on', !!t); };
@@ -37,16 +37,18 @@ const parsePages = (txt, max) => {
 const quality = () => +$('quality').value;
 
 /* ---------------------------------------------------------------- opening a PDF */
-async function loadFile(file) {
+async function loadFile(file, fromSlots = false) {
   if (!file) return;
   busy('Reading ' + file.name);
   try {
-    S.cache.clear(); S.name = file.name.replace(/\.pdf$/i, '');
+    S.cache.clear(); S.name = file.name.replace(/\.pdf$/i, ''); if (!fromSlots) { S.slotFiles[S.product] = {}; S.diceFaces = null; }
     S.info = await P.openPdf(file, busy);
     detectTemplate(S.info);
     S.r = null; S.rRaw = null; await ensureRenderer();
     $('dropHint').textContent = file.name + ' · ' + S.info.pages.length + ' page' + (S.info.pages.length === 1 ? '' : 's') + '. Drop another PDF to replace it.';
-    fillPageSelects(); if (S.product === 'box') autoAssign(); else note('pdfNote', ''); await rebuild(true);
+    fillPageSelects();
+    if (fromSlots) assignFromSlots(); else { if (S.product === 'box') { autoAssign(); $('advBox').open = true; } else note('pdfNote', ''); }
+    syncRemove(); renderSlots(); await rebuild(true);
   } catch (e) { console.error(e); note('pdfNote', 'Could not read that PDF: ' + (e.message || e), 'bad'); busy(''); }
 }
 async function ensureRenderer() {
@@ -283,7 +285,7 @@ $('modelFile').addEventListener('change', e => { loadModel(e.target.files[0]); e
 async function makeDice(my) {
   const size = +$('dcSize').value || 16; let faces = null;
   if ($('dcPdf').value === 'pdf' && S.info) {
-    await ensureRenderer(); faces = []; for (let i = 0; i < 6; i++) { const pi = Math.min(i, S.info.pages.length - 1); busy('Rendering die face ' + (i + 1)); faces.push(await P.renderRect(S.r, pi, pageRect(S.info, pi), 768)); }
+    await ensureRenderer(); faces = []; for (let i = 0; i < 6; i++) { const pi = S.diceFaces && S.diceFaces[i] !== undefined ? S.diceFaces[i] : Math.min(i, S.info.pages.length - 1); busy('Rendering die face ' + (i + 1)); faces.push(await P.renderRect(S.r, pi, pageRect(S.info, pi), 768)); }
   }
   const count = +$('dcCount').value; const span = count > 1 ? size * 2.4 : size;
   return { grp: buildDice(world, { size, radius: size * 0.13, body: $('dcBody').value, pip: $('dcPip').value, faces, count }), size: { w: span, h: size * 1.4, d: size * 1.6, foot: { w: span * 0.9, d: size * 1.8 } } };
@@ -302,7 +304,7 @@ function setProduct(p) {
   $('boxSection').hidden = p !== 'box'; $('bookletSection').hidden = p !== 'booklet'; $('cardsSection').hidden = p !== 'cards'; $('diceSection').hidden = p !== 'dice'; $('boardSection').hidden = p !== 'board'; $('tokensSection').hidden = p !== 'tokens'; $('meeplesSection').hidden = p !== 'meeples'; $('figSection').hidden = p !== 'figurines';
   $('sceneSection').hidden = !scene; $('addSection').hidden = scene; $('artSection').hidden = scene || p === 'meeples' || p === 'figurines';
   if (scene) { showScene(was !== 'scene'); return; }
-  if (p !== 'box') note('pdfNote', '');
+  syncRemove(); renderSlots(); if (p !== 'box') note('pdfNote', '');
   $('addChk').checked = !!S.slots[p]; $('addChk').disabled = true;
   note('addNote', S.slots[p] ? 'In your scene. It updates as you change it here. Open the Scene tab to lay everything out.' : 'Tick to include this in your Scene. It stays up to date as you change it here.', S.slots[p] ? 'good' : '');
   $('dropHint').textContent = S.info ? S.name + ' · ' + S.info.pages.length + ' pages. Drop another PDF to replace it.' : p === 'box' ? "A printer's box dieline works as it is. Dieline lines are found and hidden for you." : p === 'dice' ? 'Optional: a PDF whose pages 1–6 are the die faces.' : p === 'booklet' ? 'Your rule booklet PDF: single pages or printer spreads.' : p === 'board' ? 'The PDF page to use as the board.' : p === 'tokens' ? 'Optional: a PDF with one token face per page. Plain colour needs no PDF.' : 'Each page of the PDF is used as a face.';
@@ -312,7 +314,7 @@ function setProduct(p) {
     world.footprint = slot.size.foot; S.lastSize = slot.size; world.setProduct(slot.body, slot.size); world.view('left', false); S.built = true;
     $('empty').style.display = 'none'; $('hint').hidden = false; $('exportBtn').disabled = false; $('addChk').disabled = false; world.renderNow(); return;
   }
-  if (S.info || NO_PDF.has(p)) rebuild(true); else { world.clearProduct(); $('empty').style.display = ''; $('empty').firstElementChild.innerHTML = '<b>Your 3D preview appears here</b>Drop in a PDF on the left. Drag to turn it, scroll to zoom, right-drag to move.'; $('exportBtn').disabled = true; }
+  if (S.info || NO_PDF.has(p)) rebuild(true); else { world.clearProduct(); $('empty').style.display = ''; $('empty').firstElementChild.innerHTML = '<b>Your 3D preview appears here</b>Add your artwork on the left. Drag to turn it, scroll to zoom, right-drag to move.'; $('exportBtn').disabled = true; }
 }
 document.querySelectorAll('#productSeg button').forEach(b => b.addEventListener('click', () => setProduct(b.dataset.p)));
 
@@ -324,6 +326,117 @@ fileIn.addEventListener('change', () => { loadFile(fileIn.files[0]); fileIn.valu
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
 window.addEventListener('dragover', e => e.preventDefault()); window.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files[0] && /pdf$/i.test(e.dataTransfer.files[0].name)) loadFile(e.dataTransfer.files[0]); });
+/* ---------------------------------------------------------------- upload spaces: one per part of each product */
+const SLOTS = {
+  box: [{ id: 'front', label: 'Front' }, { id: 'back', label: 'Back' }, { id: 'left', label: 'Left side' }, { id: 'right', label: 'Right side' }, { id: 'top', label: 'Top' }, { id: 'bottom', label: 'Bottom' }],
+  cards: [{ id: 'fronts', label: 'Card fronts', multi: true }, { id: 'back', label: 'Card back' }],
+  booklet: [{ id: 'cover', label: 'Front cover' }, { id: 'pages', label: 'Inside pages', multi: true }, { id: 'bcover', label: 'Back cover' }],
+  dice: [1, 2, 3, 4, 5, 6].map(n => ({ id: 'f' + n, label: 'Face ' + n })),
+  board: [{ id: 'art', label: 'Board artwork' }],
+  tokens: [{ id: 'fronts', label: 'Token fronts', multi: true }, { id: 'back', label: 'Token back' }],
+};
+const isPdfFile = f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+const thumbs = new WeakMap(); const thumbOf = f => { if (!thumbs.has(f)) thumbs.set(f, URL.createObjectURL(f)); return thumbs.get(f); };
+const natural = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+function slotSize(p, id) {
+  if (p !== 'box') return ''; const b = S.box, r = n => round1(n);
+  return ' · ' + (id === 'left' || id === 'right' ? r(b.d) + '×' + r(b.h) : id === 'top' || id === 'bottom' ? r(b.w) + '×' + r(b.d) : r(b.w) + '×' + r(b.h)) + ' mm';
+}
+function renderSlots() {
+  const p = S.product, list = SLOTS[p], g = $('slotGrid'); if (!list) { g.innerHTML = ''; return; }
+  const files = S.slotFiles[p] || {}; g.innerHTML = '';
+  for (const sl of list) {
+    const arr = files[sl.id] || [], d = document.createElement('div'); d.className = 'slot' + (arr.length ? ' full' : ''); d.dataset.id = sl.id; d.title = 'Click to choose a file, or drop one here';
+    const first = arr[0]; const img = first && !isPdfFile(first);
+    d.innerHTML = `<div class="thumb${first ? '' : ' plus'}"${img ? ` style="background-image:url('${thumbOf(first)}')"` : ''}>${first ? (img ? '' : 'PDF<br>' + first.name.slice(0, 18)) : '+'}</div><div class="nm">${sl.label}${arr.length > 1 ? ' (' + arr.length + ')' : ''}${first ? '' : slotSize(p, sl.id)}</div>` + (first ? '<button class="x" title="Clear this one" type="button">✕</button>' + (p === 'box' ? '<button class="rot" title="Turn 90°" type="button">⟳</button>' : '') : '');
+    g.appendChild(d);
+  }
+  const using = S.info && !list.some(sl => (files[sl.id] || []).length);
+  note('slotNote', using ? 'Using the PDF below. Add an image to any space to switch to your own images.' : p === 'box' ? 'Drop an image or PDF onto each face, or click it. The box shape follows your front image. Sides are stretched to fit, so use the sizes shown.' : 'Drop an image or PDF onto each space, or click it to choose.');
+}
+function pickFor(id) {
+  const sl = SLOTS[S.product].find(x => x.id === id); const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,.pdf,application/pdf'; inp.multiple = !!sl.multi;
+  inp.addEventListener('change', () => setSlot(id, [...inp.files])); inp.click();
+}
+async function setSlot(id, list) {
+  const p = S.product, sl = SLOTS[p].find(x => x.id === id); list = list.filter(f => isPdfFile(f) || /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name)); if (!list.length) return;
+  list.sort(natural); const files = S.slotFiles[p] = S.slotFiles[p] || {};
+  files[id] = sl.multi ? (files[id] || []).concat(list) : [list[0]]; await applySlots();
+}
+function clearArt() {
+  const p = S.product; S.cache.clear(); S.info = null; S.r = null; S.rRaw = null; S.name = ''; S.built = false; S.diceFaces = null; if (p === 'box') S.box.faces = {};
+  if (p === 'dice') $('dcPdf').value = 'pips'; if (p === 'tokens') $('tkArt').value = 'plain';
+  syncRemove(); renderSlots(); if (p === 'box') renderFaceTable(); setProduct(p);
+}
+async function addFileAsPage(doc, f) {
+  const L = window.PDFLib, bytes = new Uint8Array(await f.arrayBuffer());
+  if (isPdfFile(f)) { const src = await L.PDFDocument.load(bytes, { ignoreEncryption: true }); const [pg] = await doc.copyPages(src, [0]); doc.addPage(pg); return; }
+  let img = null;
+  try { if (f.type === 'image/png' || /\.png$/i.test(f.name)) img = await doc.embedPng(bytes); else if (f.type === 'image/jpeg' || /\.jpe?g$/i.test(f.name)) img = await doc.embedJpg(bytes); } catch (e) { img = null; }
+  if (!img) { const bmp = await createImageBitmap(f); const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0); const blob = await new Promise(r => c.toBlob(r, 'image/png')); img = await doc.embedPng(new Uint8Array(await blob.arrayBuffer())); }
+  const k = 72 / 300, pg = doc.addPage([img.width * k, img.height * k]); pg.drawImage(img, { x: 0, y: 0, width: img.width * k, height: img.height * k });
+}
+/* the images become the pages of one PDF, so everything else works exactly as it does for a PDF */
+async function applySlots() {
+  const p = S.product, files = S.slotFiles[p] || {}, list = SLOTS[p];
+  if (!list.some(sl => (files[sl.id] || []).length)) { clearArt(); return; }
+  busy('Reading your artwork');
+  try {
+    const doc = await window.PDFLib.PDFDocument.create(), map = {};
+    for (const sl of list) for (const f of files[sl.id] || []) {
+      try { await addFileAsPage(doc, f); (map[sl.id] = map[sl.id] || []).push(doc.getPageCount() - 1); } catch (e) { console.warn(e); note('slotNote', 'Could not read ' + f.name, 'bad'); }
+    }
+    if (!doc.getPageCount()) { busy(''); return; }
+    S.slotMap[p] = map; await loadFile(new File([await doc.save()], 'artwork.pdf', { type: 'application/pdf' }), true);
+  } catch (e) { console.error(e); note('slotNote', 'Could not read that file: ' + (e.message || e), 'bad'); busy(''); }
+}
+function assignFromSlots() {
+  const p = S.product, map = S.slotMap[p] || {}, info = S.info, ratio = i => { const f = mm(pageRect(info, i)); return f.h / f.w; };
+  $('pdfNote').textContent = ''; $('advBox').open = false;
+  if (p === 'box') {
+    const b = S.box, faces = {};
+    for (const id of ['front', 'back', 'left', 'right', 'top', 'bottom']) { const pg = (map[id] || [])[0]; if (pg !== undefined) faces[id] = { page: pg, rect: pageRect(info, pg), rot: (S.slotRot.box || {})[id] || 0 }; }
+    b.faces = faces; if (faces.front) { const f = mm(faces.front.rect), sw = (faces.front.rot || 0) % 180; b.h = round1(b.w * (sw ? f.w / f.h : f.h / f.w)); }
+    writeDims(); renderFaceTable(); note('boxNote', faces.front ? '' : 'Add a front image to see your box.', faces.front ? '' : 'warn');
+  } else if (p === 'cards') {
+    const fr = map.fronts || [], bk = (map.back || [])[0], fronts = fr.length ? fr : [bk !== undefined ? bk : 0];
+    $('cdBack').value = bk !== undefined ? String(bk) : '-1'; $('cdFronts').value = fronts.map(i => i + 1).join(','); $('cdW').value = 63; $('cdH').value = round1(63 * ratio(fronts[0]));
+  } else if (p === 'booklet') {
+    const r = ratio(0), spread = $('bkKind').value === 'spread'; $('bkW').value = 148; $('bkH').value = round1(148 * (spread ? r * 2 : r));
+  } else if (p === 'dice') {
+    $('dcPdf').value = 'pdf'; let last; S.diceFaces = [0, 1, 2, 3, 4, 5].map(i => { const pg = (map['f' + (i + 1)] || [])[0]; if (pg !== undefined) last = pg; return last; });
+    const first = S.diceFaces.find(x => x !== undefined); S.diceFaces = S.diceFaces.map(x => x === undefined ? first : x);
+  } else if (p === 'board') {
+    $('bdPage').value = '0'; $('bdW').value = 400; $('bdH').value = round1(400 * ratio(0));
+  } else if (p === 'tokens') {
+    const fr = map.fronts || [], bk = (map.back || [])[0], fronts = fr.length ? fr : [bk];
+    $('tkArt').value = 'pdf'; $('tkPages').value = fronts.map(i => i + 1).join(','); $('tkBack').value = fr.length && bk !== undefined ? String(bk) : '-1';
+  }
+}
+const slotGrid = $('slotGrid');
+slotGrid.addEventListener('click', e => {
+  const t = e.target.closest('.slot'); if (!t) return; const id = t.dataset.id, p = S.product;
+  if (e.target.closest('.x')) { (S.slotFiles[p] || {})[id] = []; applySlots(); return; }
+  if (e.target.closest('.rot')) { const r = S.slotRot[p] = S.slotRot[p] || {}; r[id] = ((r[id] || 0) + 90) % 360; applySlots(); return; }
+  pickFor(id);
+});
+['dragenter', 'dragover'].forEach(ev => slotGrid.addEventListener(ev, e => { const t = e.target.closest('.slot'); if (!t) return; e.preventDefault(); t.classList.add('over'); }));
+slotGrid.addEventListener('dragleave', e => { const t = e.target.closest('.slot'); if (t) t.classList.remove('over'); });
+slotGrid.addEventListener('drop', e => { const t = e.target.closest('.slot'); if (!t) return; e.preventDefault(); e.stopPropagation(); t.classList.remove('over'); setSlot(t.dataset.id, [...e.dataTransfer.files]); });
+['dw', 'dh', 'dd'].forEach(id => $(id).addEventListener('input', () => { if (S.product === 'box') renderSlots(); }));
+function syncRemove() { $('removePdf').hidden = !S.info; }
+$('removePdf').addEventListener('click', () => { S.slotFiles[S.product] = {}; clearArt(); });
+
+/* the example box that is there every time the page opens: six separate images, one per face */
+async function loadExample() {
+  try {
+    const ids = ['front', 'back', 'left', 'right', 'top', 'bottom']; const files = {};
+    for (const id of ids) { const res = await fetch('demo/' + id + '.jpg'); if (!res.ok) return; files[id] = [new File([await res.blob()], id + '.jpg', { type: 'image/jpeg' })]; }
+    if (S.info || S.product !== 'box') return; // they got there first
+    S.slotFiles.box = files; await applySlots();
+    note('boxNote', 'This is an example box (Bag of Dungeon). Drop your own images onto the faces, or press Clear all artwork.', 'good');
+  } catch (e) { console.warn('example not loaded', e); }
+}
 $('hideDie').addEventListener('change', () => { if (S.info) rebuild(false); });
 
 /* ---------------------------------------------------------------- look controls */
@@ -544,3 +657,4 @@ $('tplBtn').addEventListener('click', async () => {
 });
 
 if (new URLSearchParams(location.search).has('demo')) setProduct('dice');
+else if (!new URLSearchParams(location.search).has('blank')) loadExample();
