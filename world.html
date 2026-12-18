@@ -72,7 +72,7 @@
   <header>
     <div>
       <h1>3D World</h1>
-      <div class="tag">Drop in a box dieline or flat artwork PDF and get a realistic 3D picture you can turn, light and download as a high-resolution transparent PNG. Boxes first, then booklets, cards and dice.</div>
+      <div class="tag">Drop in a box dieline or flat artwork PDF and get a realistic 3D picture you can turn, light and download as a high-resolution transparent PNG. Boxes, booklets, cards, dice and boards — or lay several out together in a Scene.</div>
     </div>
     <div class="local">Runs in your browser · nothing is uploaded</div>
   </header>
@@ -82,7 +82,7 @@
       <div class="section">
         <div class="label">1 · What are you showing?</div>
         <div class="seg" id="productSeg">
-          <button data-p="box" class="on">Box</button><button data-p="booklet">Booklet</button><button data-p="cards">Cards</button><button data-p="dice">Dice</button>
+          <button data-p="box" class="on">Box</button><button data-p="booklet">Booklet</button><button data-p="cards">Cards</button><button data-p="dice">Dice</button><button data-p="board">Board</button><button data-p="scene" id="sceneTab">Scene</button>
         </div>
       </div>
 
@@ -122,14 +122,15 @@
         <div class="label">3 · Cards</div>
         <div class="row"><label for="cdFronts">Front pages</label><input type="text" id="cdFronts" value="1-5" placeholder="e.g. 1-5, 9"></div>
         <div class="row"><label for="cdBack">Back page</label><select id="cdBack"></select></div>
-        <div class="row"><label for="cdLayout">Layout</label><select id="cdLayout"><option value="fan">Fan</option><option value="spread">Laid out in a row</option><option value="stack">Neat stack</option></select></div>
-        <div class="row"><label for="cdStackN">Stack height</label><input type="number" id="cdStackN" value="40" min="2" max="120"></div>
+        <div class="row"><label for="cdLayout">Layout</label><select id="cdLayout"><option value="fan">Fan</option><option value="spread">Laid out in a row</option><option value="stack">Neat stack</option><option value="scatter">Scattered on the table</option></select></div>
+        <div class="row"><label for="cdStackN">Cards (stack / scatter)</label><input type="number" id="cdStackN" value="40" min="2" max="120"></div>
+        <div class="row"><label for="cdArea">Scatter area mm</label><input type="number" id="cdArea" value="450" step="10" min="100"></div>
         <div class="dims">
           <div><label for="cdW">Width mm</label><input type="number" id="cdW" step="0.5" value="63"></div>
           <div><label for="cdH">Height mm</label><input type="number" id="cdH" step="0.5" value="88"></div>
           <div><label for="cdR">Corner mm</label><input type="number" id="cdR" step="0.5" value="3"></div>
         </div>
-        <p class="note">Each page listed becomes one card face (up to 12). A stack shows the first front on top, with the number of cards you set.</p>
+        <p class="note">Each page listed becomes one card face (up to 12). A stack shows the first front on top. Scatter drops that many cards on the table using your pages in turn (up to 60 cards).</p>
       </div>
 
       <div class="section" id="diceSection" hidden>
@@ -139,6 +140,34 @@
         <div class="row"><label for="dcSize">Size mm</label><input type="number" id="dcSize" value="16" step="0.5" min="4"></div>
         <div class="row"><label for="dcCount">How many</label><select id="dcCount"><option>1</option><option>2</option><option>3</option></select></div>
         <div class="row"><label for="dcPdf">Face artwork</label><select id="dcPdf"><option value="pips">Standard spots</option><option value="pdf">Pages 1–6 of the PDF</option></select></div>
+      </div>
+
+      <div class="section" id="boardSection" hidden>
+        <div class="label">3 · Board or mat</div>
+        <div class="row"><label for="bdPage">Page</label><select id="bdPage"></select></div>
+        <div class="dims">
+          <div><label for="bdW">Width mm</label><input type="number" id="bdW" step="1" value="400"></div>
+          <div><label for="bdH">Height mm</label><input type="number" id="bdH" step="1" value="400"></div>
+          <div><label for="bdT">Thickness mm</label><input type="number" id="bdT" step="0.5" value="2" min="0.3"></div>
+        </div>
+        <p class="note">A flat game board, mat or player board. The back is plain board. Size comes from the page; change it if the PDF is a different size from the real board.</p>
+      </div>
+
+      <div class="section" id="addSection">
+        <button class="btn primary" id="addBtn" type="button" disabled>Add this to the scene</button>
+        <p class="note" id="addNote">Build the box, cards, dice, booklet or board above, then add it to a scene to lay out several things together on a table.</p>
+      </div>
+
+      <div class="section" id="sceneSection" hidden>
+        <div class="label">3 · Your scene</div>
+        <p class="note" style="margin-top:0">Make each thing with the Box, Booklet, Cards, Dice or Board buttons, then press <b>Add this to the scene</b>. Drag an item on the table to move it.</p>
+        <div class="seg" id="itemList" style="margin:10px 0"></div>
+        <div id="itemEdit" hidden>
+          <div class="row"><label for="itRot">Turn</label><input type="range" id="itRot" min="0" max="360" value="0"><output id="itRotOut">0°</output></div>
+          <div class="row" style="flex-wrap:wrap"><button class="btn" id="itLeft" type="button">↺ 15°</button><button class="btn" id="itRight" type="button">↻ 15°</button><button class="btn" id="itDup" type="button">Duplicate</button><button class="btn" id="itDel" type="button">Delete</button></div>
+        </div>
+        <div class="row"><label for="table">Table</label><select id="table"><option value="none">None (transparent)</option><option value="dark" selected>Dark table</option><option value="felt">Green felt</option><option value="wood">Wood</option><option value="linen">Light linen</option></select></div>
+        <button class="btn" id="sceneClear" type="button">Clear the scene</button>
       </div>
 
       <div class="section">
@@ -184,6 +213,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.6"></script>
+<script type="module" src="js/world/world-app.js?v=2.7"></script>
 </body>
 </html>

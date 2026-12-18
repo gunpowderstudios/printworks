@@ -54,6 +54,7 @@ export class World3D {
     this.hemi = new THREE.HemisphereLight(0xffffff, 0xb9b3aa, 0.55); this.scene.add(this.hemi);
     this.product = null; this.size = { w: 100, h: 100, d: 30 }; this.shadowMesh = null;
     this.opts = { finish: 'satin', light: 'studio', shadow: 0.5, bg: 'transparent' };
+    this.sceneGroup = new THREE.Group(); this.sceneGroup.userData.isScene = true; this.sceneGroup.userData.minEl = 34; this.items = []; this.sceneMode = false; this.selected = null; this.selHelper = null; this.table = null; this.tableStyle = 'none'; this.extent = null; this.ray = new THREE.Raycaster();
     this.needs = true; this.anim = null; this.running = true;
     this.resize(); new ResizeObserver(() => this.resize()).observe(container);
     const loop = t => { requestAnimationFrame(loop); this.tick(t); }; requestAnimationFrame(loop);
@@ -77,8 +78,20 @@ export class World3D {
   renderNow() { this.controls.update(); this.renderer.render(this.scene, this.camera); }
 
   /* ---- camera ---------------------------------------------------------------------------- */
-  target() { return new THREE.Vector3(0, this.size.h * CM / 2, 0); }
-  radius() { const s = this.size; return 0.5 * Math.hypot(s.w, s.h, s.d) * CM; }
+  target() { if (this.sceneMode && this.extent) return this.extent.center.clone(); return new THREE.Vector3(0, this.size.h * CM / 2, 0); }
+  radius() { if (this.sceneMode && this.extent) return this.extent.r; const s = this.size; return 0.5 * Math.hypot(s.w, s.h, s.d) * CM; }
+  /* how far back the camera must be, at this angle, for the whole scene to fit the frame */
+  fitFor(az, el, margin = 1.1) {
+    if (!(this.sceneMode && this.extent && this.extent.box)) return this.fitDistance();
+    const bx = this.extent.box, c = this.extent.center, a = deg(az), e = deg(el);
+    const dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a));
+    const right = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), up = dir.clone().cross(right).normalize();
+    const tv = Math.tan(deg(this.camera.fov) / 2), th = tv * this.camera.aspect; let D = 0;
+    for (const x of [bx.min.x, bx.max.x]) for (const y of [bx.min.y, bx.max.y]) for (const z of [bx.min.z, bx.max.z]) {
+      const r = new THREE.Vector3(x, y, z).sub(c); D = Math.max(D, r.dot(dir) + Math.abs(r.dot(up)) / tv, r.dot(dir) + Math.abs(r.dot(right)) / th);
+    }
+    return D * margin;
+  }
   fitDistance(margin = 1.18) { const r = this.radius(); return r / Math.sin(deg(this.camera.fov) / 2) * margin; }
   getOrbit() {
     const o = this.camera.position.clone().sub(this.controls.target); const dist = o.length();
@@ -87,18 +100,20 @@ export class World3D {
   setOrbit(az, el, dist) {
     const t = this.controls.target, a = deg(az), e = deg(el);
     this.camera.position.set(t.x + dist * Math.cos(e) * Math.sin(a), t.y + dist * Math.sin(e), t.z + dist * Math.cos(e) * Math.cos(a));
+    this.camera.near = Math.max(0.5, dist * 0.25); this.camera.far = dist * 8 + 200; this.camera.updateProjectionMatrix();
     this.camera.lookAt(t); this.dirty();
   }
   view(name, animate = true) {
-    const v = { ...(VIEWS[name] || VIEWS.left) }; const dist = this.fitDistance(); this.controls.target.copy(this.target());
+    const v = { ...(VIEWS[name] || VIEWS.left) }; this.controls.target.copy(this.target());
     const minEl = this.product && this.product.userData.minEl; if (minEl && v.el < minEl) v.el = minEl;
+    const dist = this.fitFor(v.az, v.el);
     if (!animate) { this.setOrbit(v.az, v.el, dist); this.controls.update(); return; }
     this.anim = { t0: performance.now(), ms: 650, from: this.getOrbit(), to: { az: v.az, el: v.el, dist } };
     // take the short way round
     let d = this.anim.to.az - this.anim.from.az; while (d > 180) d -= 360; while (d < -180) d += 360; this.anim.to.az = this.anim.from.az + d;
   }
   /* keep the angle, change the distance (after the product changed size) */
-  refit() { const o = this.getOrbit(); this.controls.target.copy(this.target()); this.setOrbit(o.az, o.el, this.fitDistance()); this.controls.update(); }
+  refit() { const o = this.getOrbit(); this.controls.target.copy(this.target()); this.setOrbit(o.az, o.el, this.fitFor(o.az, o.el)); this.controls.update(); }
   setLens(fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); this.dirty(); }
   spin(on) { this.controls.autoRotate = on; this.controls.autoRotateSpeed = 2.2; this.dirty(); }
 
@@ -123,7 +138,7 @@ export class World3D {
     this.opts[k] = v;
     if (k === 'finish') this.applyFinish();
     if (k === 'light') this.applyLight();
-    if (k === 'shadow') this.updateShadow();
+    if (k === 'shadow') { if (this.sceneMode) this.applyShadows(); else this.updateShadow(); }
     if (k === 'bg') this.hooks.onBg && this.hooks.onBg(v);
     this.dirty();
   }
@@ -134,14 +149,103 @@ export class World3D {
 
   /* ---- products --------------------------------------------------------------------------- */
   setProduct(group, size) {
-    if (this.product) { this.scene.remove(this.product); this.disposeTree(this.product); }
+    this.select(null); this.sceneMode = false; if (this.table) this.table.visible = false;
+    if (this.product) { this.scene.remove(this.product); if (!this.product.userData.isScene) this.disposeTree(this.product); }
     this.product = group; this.size = size; this.scene.add(group); this.applyFinish(); this.updateShadow();
+  }
+  /* take the current single product out of the viewer so it can become an item in the scene */
+  releaseProduct() {
+    const g = this.product; if (!g || g.userData.isScene) return null; this.scene.remove(g); this.product = null; this.clearFloorShadow(); this.dirty(); return g;
+  }
+  clearProduct() {
+    if (this.product) { this.scene.remove(this.product); if (!this.product.userData.isScene) this.disposeTree(this.product); this.product = null; }
+    this.select(null); this.clearFloorShadow(); this.dirty();
+  }
+
+  /* ---- scene: several items on a table ------------------------------------------------------ */
+  setScene() {
+    if (this.product && this.product !== this.sceneGroup) { this.scene.remove(this.product); if (!this.product.userData.isScene) this.disposeTree(this.product); }
+    this.product = this.sceneGroup; if (!this.sceneGroup.parent) this.scene.add(this.sceneGroup);
+    this.sceneMode = true; this.clearFloorShadow(); this.updateExtent(); this.applyFinish(); this.applyShadows(); this.setTable(this.tableStyle); this.dirty();
+  }
+  addItem(body, size, { name = 'Item' } = {}) {
+    const node = new THREE.Group(); node.add(body); node.userData.body = body; node.userData.name = name; node.userData.size = size;
+    if (!body.userData.ownShadow) { const sh = this.makeShadow(size.foot || { w: size.w, d: size.d }); node.add(sh); node.userData.shadow = sh; }
+    if (this.items.length) this.placeClear(node, body);
+    this.sceneGroup.add(node); this.items.push(node); this.updateExtent(); this.applyShadows(); this.applyFinish(); this.dirty(); return node;
+  }
+  /* put a new item at the nearest free spot to the middle of the table, so scenes start out compact */
+  placeClear(node, body) {
+    const own = bodyBox(body), hw = (own.max.x - own.min.x) / 2, hd = (own.max.z - own.min.z) / 2, ox = (own.max.x + own.min.x) / 2, oz = (own.max.z + own.min.z) / 2, gap = 2;
+    const others = this.items.map(n => { const b = bodyBox(n.userData.body); return { x0: b.min.x - gap, x1: b.max.x + gap, z0: b.min.z - gap, z1: b.max.z + gap }; });
+    const free = (cx, cz) => !others.some(o => cx - ox + hw > o.x0 && cx - ox - hw < o.x1 && cz - oz + hd > o.z0 && cz - oz - hd < o.z1);
+    const cands = []; for (let r = 0; r <= 200; r += 2) { const n = Math.max(1, Math.round(r / 2.5)); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + 0.4; cands.push([Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.8]); } }
+    for (const [x, z] of cands) if (free(x, z)) { node.position.x = x - ox; node.position.z = z - oz; return; }
+  }
+  duplicateItem(node) {
+    const c = node.clone(true); c.userData = { ...node.userData }; c.userData.body = c.children[0]; c.userData.shadow = c.children[1] || null; c.userData.name = node.userData.name;
+    c.position.x += 4; c.position.z += 4; this.sceneGroup.add(c); this.items.push(c); this.updateExtent(); this.dirty(); return c;
+  }
+  removeItem(node) {
+    this.sceneGroup.remove(node); this.items = this.items.filter(n => n !== node); if (this.selected === node) this.select(null); this.updateExtent(); this.dirty();
+  }
+  clearScene() { for (const n of [...this.items]) { this.sceneGroup.remove(n); this.disposeTree(n); } this.items = []; this.select(null); this.updateExtent(); this.dirty(); }
+  updateExtent() {
+    const b = new THREE.Box3(); for (const n of this.items) { n.updateMatrixWorld(true); b.union(bodyBox(n.userData.body)); }
+    if (b.isEmpty()) { b.set(new THREE.Vector3(-8, 0, -8), new THREE.Vector3(8, 6, 8)); }
+    const c = b.getCenter(new THREE.Vector3()), v = b.getSize(new THREE.Vector3());
+    this.extent = { box: b.clone(), center: c, r: 0.5 * v.length(), size: { w: v.x / CM, h: v.y / CM, d: v.z / CM } }; if (this.sceneMode) this.size = this.extent.size;
+    if (this.selHelper) this.updateSel();
+  }
+  applyShadows() { const k = this.opts.shadow; this.sceneGroup.traverse(o => { if (o.isMesh && o.material && o.material.userData && o.material.userData.isShadow) o.material.opacity = k; }); this.dirty(); }
+  select(node) {
+    this.selected = node || null;
+    if (this.selHelper) { this.scene.remove(this.selHelper); this.selHelper.geometry.dispose(); this.selHelper.material.dispose(); this.selHelper = null; }
+    if (node) { const h = new THREE.Box3Helper(bodyBox(node.userData.body).clone(), 0xff7a1a); h.material.depthTest = false; h.renderOrder = 999; h.raycast = () => {}; this.selHelper = h; this.scene.add(h); }
+    this.dirty(); if (this.hooks.onSelect) this.hooks.onSelect(this.selected);
+  }
+  updateSel() { if (!this.selHelper || !this.selected) return; this.selected.updateMatrixWorld(true); this.selHelper.box.copy(bodyBox(this.selected.userData.body)); this.dirty(); }
+  pointerNdc(ev) { const r = this.renderer.domElement.getBoundingClientRect(); return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); }
+  pick(ev) {
+    this.ray.setFromCamera(this.pointerNdc(ev), this.camera);
+    const hits = this.ray.intersectObjects(this.items.map(n => n.userData.body), true); if (!hits.length) return null;
+    let o = hits[0].object; while (o && o.parent !== this.sceneGroup) o = o.parent; return o || null;
+  }
+  groundPoint(ev) { this.ray.setFromCamera(this.pointerNdc(ev), this.camera); const p = new THREE.Vector3(); return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : null; }
+
+  /* ---- table surfaces --------------------------------------------------------------------- */
+  setTable(style) {
+    this.tableStyle = style || 'none';
+    if (!this.table) {
+      const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
+      this.table = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), m); this.table.rotation.x = -Math.PI / 2; this.table.position.y = -0.004; this.table.raycast = () => {}; this.scene.add(this.table);
+    }
+    const on = this.sceneMode && this.tableStyle !== 'none'; this.table.visible = on;
+    if (on) {
+      const m = this.table.material; if (m.map) m.map.dispose(); const t = tableTexture(this.tableStyle); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(100, 100); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.needsUpdate = true;
+    }
+    this.dirty();
+  }
+  makeShadow(foot) {
+    this.shadowTex = this.shadowTex || new Map(); const key = Math.round(foot.w) + 'x' + Math.round(foot.d);
+    const pad = Math.max(foot.w, foot.d) * 0.55, W = foot.w + pad * 2, D = foot.d + pad * 2;
+    let tex = this.shadowTex.get(key);
+    if (!tex) {
+      const px = 384, c = document.createElement('canvas'); c.width = px; c.height = Math.max(8, Math.round(px * D / W)); const g = c.getContext('2d'), sx = c.width / W;
+      const fw = foot.w * sx, fd = foot.d * sx;
+      g.filter = `blur(${Math.max(3, foot.d * sx * 0.45)}px)`; g.fillStyle = 'rgba(20,16,12,.55)'; g.fillRect(c.width / 2 - fw / 2 + fw * 0.05, c.height / 2 - fd / 2 + fd * 0.06, fw, fd);
+      g.filter = `blur(${Math.max(2, foot.d * sx * 0.12)}px)`; g.fillStyle = 'rgba(10,8,6,.5)'; g.fillRect(c.width / 2 - fw / 2, c.height / 2 - fd / 2, fw, fd);
+      tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; this.shadowTex.set(key, tex);
+    }
+    const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: this.opts.shadow }); m.userData.isShadow = true;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W * CM, D * CM), m); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.004; mesh.renderOrder = -1; mesh.raycast = () => {}; mesh.userData.noPick = true; return mesh;
   }
   disposeTree(o) {
     o.traverse(x => { if (x.geometry) x.geometry.dispose(); const ms = x.material ? (Array.isArray(x.material) ? x.material : [x.material]) : []; for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); } });
   }
+  clearFloorShadow() { if (this.shadowMesh) { this.scene.remove(this.shadowMesh); this.shadowMesh.geometry.dispose(); this.shadowMesh.material.map.dispose(); this.shadowMesh.material.dispose(); this.shadowMesh = null; } }
   updateShadow() {
-    if (this.shadowMesh) { this.scene.remove(this.shadowMesh); this.shadowMesh.geometry.dispose(); this.shadowMesh.material.map.dispose(); this.shadowMesh.material.dispose(); this.shadowMesh = null; }
+    this.clearFloorShadow(); if (this.sceneMode) return;
     const k = this.opts.shadow; if (!k || !this.product) return;
     const s = this.size, foot = this.footprint || { w: s.w, d: s.d }; const pad = Math.max(foot.w, foot.d) * 0.55;
     const W = foot.w + pad * 2, D = foot.d + pad * 2; const px = 512, c = document.createElement('canvas'); c.width = px; c.height = Math.round(px * D / W);
@@ -163,6 +267,8 @@ export class World3D {
     const saved = { size: R.getSize(new THREE.Vector2()), pr: R.getPixelRatio(), aspect: cam.aspect, pos: cam.position.clone(), zoom: cam.zoom, auto: this.controls.autoRotate };
     const wasDamp = this.controls.enableDamping; this.controls.enableDamping = false; this.controls.autoRotate = false;
     const bgSaved = this.scene.background; this.scene.background = null; R.setClearColor(0x000000, 0);
+    if (this.sceneMode) this.updateExtent();
+    const tableOn = !!(this.table && this.table.visible); const helperVis = this.selHelper ? this.selHelper.visible : true; if (this.selHelper) this.selHelper.visible = false; if (tableOn) this.table.visible = false;
     try {
       const max = Math.min(this.maxSide(), 12000);
       // pull the camera back so the whole product is in a square frame, in the current direction
@@ -177,11 +283,12 @@ export class World3D {
       onProgress('Measuring');
       const p = grab(384); const b0 = bbox(p.g, 384); if (!b0) throw new Error('Nothing to render');
       // zoom and recentre so the product fills the frame, then render at the final size
-      const fill = 0.92, f = Math.max(b0.x1 - b0.x0, b0.y1 - b0.y0) / 384; const z = Math.min(8, fill / f);
+      const fill = tableOn ? Math.max(0.45, Math.min(0.92, 1 / (1 + 2 * margin / 100) - 0.03)) : 0.92, f = Math.max(b0.x1 - b0.x0, b0.y1 - b0.y0) / 384; const z = Math.min(8, fill / f);
       const cx0 = (b0.x0 + b0.x1) / 2, cy0 = (b0.y0 + b0.y1) / 2; cam.zoom = z; cam.updateProjectionMatrix();
       const objPx = longSide / (1 + 2 * margin / 100);      // the product itself; the margin makes up the rest
       const want = Math.ceil(objPx / fill);
       const tries = []; if (supersample && want * 2 <= 4400) tries.push([want * 2, 2]); tries.push([want, 1]); for (const s of [8192, 6144, 4096, 3072, 2048]) if (s < want) tries.push([s, 1]);
+      if (tableOn) this.table.visible = true;
       let big = null, ss = 1, side = 0;
       for (const [sd, k] of tries) {
         side = Math.min(sd, max); ss = k; const ox = (cx0 - 192) * z * (side / 384), oy = (cy0 - 192) * z * (side / 384);
@@ -190,19 +297,32 @@ export class World3D {
         big = grab(side); if (big) break;
       }
       if (!big) throw new Error('This browser cannot make an image that large');
-      const bb = bbox(big.g, side) || { x0: 0, y0: 0, x1: side, y1: side };
+      let bb;
+      if (tableOn) { this.table.visible = false; const alt = grab(side); bb = alt ? bbox(alt.g, side) : null; if (alt) alt.c.width = 0; this.table.visible = true; }
+      else bb = bbox(big.g, side);
+      bb = bb || { x0: 0, y0: 0, x1: side, y1: side };
       const bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0; const m = Math.round(Math.max(bw, bh) * margin / 100);
       let cw = bw + m * 2, ch = bh + m * 2; if (square) { cw = ch = Math.max(cw, ch); }
-      const out = document.createElement('canvas'); out.width = Math.max(1, Math.round(cw / ss)); out.height = Math.max(1, Math.round(ch / ss));
-      const og = out.getContext('2d'); og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
-      if (!transparent) { og.fillStyle = bg; og.fillRect(0, 0, out.width, out.height); }
-      og.drawImage(big.c, bb.x0, bb.y0, bw, bh, Math.round((cw - bw) / 2) / ss, Math.round((ch - bh) / 2) / ss, bw / ss, bh / ss);
+      let out, og;
+      if (tableOn) {
+        // the table fills the picture: crop round the items, keeping the crop inside what was rendered
+        cw = Math.min(cw, side); ch = Math.min(ch, side);
+        const sx = Math.max(0, Math.min(side - cw, Math.round((bb.x0 + bb.x1) / 2 - cw / 2))), sy = Math.max(0, Math.min(side - ch, Math.round((bb.y0 + bb.y1) / 2 - ch / 2)));
+        out = document.createElement('canvas'); out.width = Math.max(1, Math.round(cw / ss)); out.height = Math.max(1, Math.round(ch / ss)); og = out.getContext('2d'); og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
+        og.drawImage(big.c, sx, sy, cw, ch, 0, 0, out.width, out.height);
+      } else {
+        out = document.createElement('canvas'); out.width = Math.max(1, Math.round(cw / ss)); out.height = Math.max(1, Math.round(ch / ss));
+        og = out.getContext('2d'); og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
+        if (!transparent) { og.fillStyle = bg; og.fillRect(0, 0, out.width, out.height); }
+        og.drawImage(big.c, bb.x0, bb.y0, bw, bh, Math.round((cw - bw) / 2) / ss, Math.round((ch - bh) / 2) / ss, bw / ss, bh / ss);
+      }
       big.c.width = 0; p.c.width = 0;
       onProgress('Saving PNG');
       const blob = await new Promise(res => out.toBlob(res, 'image/png'));
       return { blob, width: out.width, height: out.height };
     } finally {
       cam.clearViewOffset(); cam.aspect = saved.aspect; cam.zoom = saved.zoom; cam.position.copy(saved.pos); cam.lookAt(this.controls.target); cam.updateProjectionMatrix();
+      if (this.selHelper) this.selHelper.visible = helperVis; if (this.table) this.table.visible = this.sceneMode && this.tableStyle !== 'none';
       R.setPixelRatio(saved.pr); R.setSize(saved.size.x, saved.size.y, false); this.scene.background = bgSaved; this.controls.enableDamping = wasDamp; this.controls.autoRotate = saved.auto; this.dirty();
     }
   }
@@ -244,7 +364,7 @@ function pageEdgeTexture(renderer, t, h) {
 }
 
 /* Playing cards: rounded cards. cards = [{front, back}] canvases; layout 'fan' | 'spread' | 'stack'. */
-export function buildCards(world, { w, h, thick = 0.32, radius = 3, cards, layout = 'fan', coreColor = 0xf3f0ea }) {
+export function buildCards(world, { w, h, thick = 0.32, radius = 3, cards, layout = 'fan', coreColor = 0xf3f0ea, area = { w: 450, d: 300 }, faceUp = 0.6, seed = 7 }) {
   const root = new THREE.Group(), g = new THREE.Group(); root.add(g); const R = world.renderer; const sh = roundedRect(w, h, radius);
   const T = thick * CM;
   const sideGeo = new THREE.ExtrudeGeometry(sh, { depth: T * 0.98, bevelEnabled: false, curveSegments: 14 }); sideGeo.translate(0, 0, -T * 0.49);
@@ -254,8 +374,8 @@ export function buildCards(world, { w, h, thick = 0.32, radius = 3, cards, layou
   const tex = c => { if (!c) return null; if (!texCache.has(c)) texCache.set(c, canvasTexture(c, R)); return texCache.get(c); };
   const make = c => {
     const card = new THREE.Group(); card.add(new THREE.Mesh(sideGeo, core));
-    const fm = new THREE.Mesh(faceGeo, world.material(tex(c.front), 0xffffff, 'print')); fm.position.z = T / 2 + 0.0008; card.add(fm);
-    const bm = new THREE.Mesh(faceGeo, world.material(tex(c.back), 0xffffff, 'print')); bm.rotation.y = Math.PI; bm.position.z = -T / 2 - 0.0008; card.add(bm);
+    const fm = new THREE.Mesh(faceGeo, world.material(tex(c.front), 0xffffff, 'print')); fm.position.z = T / 2 + 0.004; card.add(fm);
+    const bm = new THREE.Mesh(faceGeo, world.material(tex(c.back), 0xffffff, 'print')); bm.rotation.y = Math.PI; bm.position.z = -T / 2 - 0.004; card.add(bm);
     return card;
   };
   const n = cards.length;
@@ -263,6 +383,17 @@ export function buildCards(world, { w, h, thick = 0.32, radius = 3, cards, layou
     // a deck lying face up on the table
     cards.forEach((c, i) => { const m = make(c); m.position.set(Math.sin(i * 1.7) * 0.03, Math.cos(i * 2.9) * 0.03, i * T * 1.02); m.rotation.z = Math.sin(i * 2.3) * deg(0.7); g.add(m); });
     g.rotation.x = -Math.PI / 2; g.position.y = T / 2; root.userData.minEl = 32;
+  } else if (layout === 'scatter') {
+    // cards dropped on the table at random angles, some face up and some face down
+    const rnd = rng(seed), Aw = area.w * CM, Ad = area.d * CM, diag = Math.hypot(w, h) * CM, placed = [];
+    cards.forEach((c, i) => {
+      let best = null; for (let t = 0; t < 80; t++) { const x = (rnd() - 0.5) * Aw, z = (rnd() - 0.5) * Ad; let dm = 1e9; for (const q of placed) dm = Math.min(dm, Math.hypot(q.x - x, q.z - z)); if (!best || dm > best.d) best = { x, z, d: dm }; if (dm > diag * 0.66) break; }
+      placed.push(best); const up = rnd() < faceUp; const holder = new THREE.Group(); const y = T / 2 + i * T * 1.15;
+      holder.position.set(best.x, y, best.z); holder.rotation.y = (rnd() - 0.5) * deg(80) + (up ? 0 : Math.PI);
+      const m = make(c); m.rotation.x = up ? -Math.PI / 2 : Math.PI / 2; holder.add(m);
+      const sh = world.makeShadow({ w: w * 0.92, d: h * 0.92 }); sh.position.y = 0.004 - y; holder.add(sh); g.add(holder);
+    });
+    root.userData.ownShadow = true; root.userData.minEl = 28;
   } else if (layout === 'fan') {
     // a hand of cards fanned from the bottom, standing up and leaning back a little
     const hh = h * CM / 2, step = deg(Math.min(15, 70 / Math.max(1, n)));
@@ -272,6 +403,39 @@ export function buildCards(world, { w, h, thick = 0.32, radius = 3, cards, layou
     cards.forEach((c, i) => { const m = make(c); m.position.set((i - (n - 1) / 2) * (w * CM * 1.07), h * CM / 2, 0); m.rotation.y = deg(-6); g.add(m); });
   }
   return root;
+}
+export function buildBoard(world, { w, h, t = 2, radius = 2, front, back }) {
+  const g = buildCards(world, { w, h, thick: t, radius, cards: [{ front, back }], layout: 'stack', coreColor: 0xb9a98c }); g.userData.minEl = 30; return g;
+}
+function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+/* box of everything solid in a body, ignoring shadow planes */
+const _tb = new THREE.Box3();
+function bodyBox(body) {
+  const b = new THREE.Box3(); body.updateWorldMatrix(true, true);
+  body.traverse(o => { if (o.isMesh && !o.userData.noPick && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); _tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); b.union(_tb); } });
+  return b;
+}
+/* seamless table-top textures, drawn on a canvas */
+function tableTexture(style) {
+  const N = 1024, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); const r = rng(11);
+  const wrap = fn => { for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) fn(dx, dy); };
+  const blob = (x, y, rad, col, a) => wrap((dx, dy) => { const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad); gr.addColorStop(0, col.replace('A', a)); gr.addColorStop(1, col.replace('A', 0)); g.fillStyle = gr; g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2); });
+  const grain = amt => { const im = g.getImageData(0, 0, N, N), d = im.data; for (let i = 0; i < d.length; i += 4) { const n = (r() - 0.5) * amt; d[i] += n; d[i + 1] += n; d[i + 2] += n; } g.putImageData(im, 0, 0); };
+  if (style === 'wood') {
+    g.fillStyle = '#7a4f2c'; g.fillRect(0, 0, N, N); const planks = 8, ph = N / planks;
+    for (let p = 0; p < planks; p++) {
+      const tone = 0.82 + r() * 0.36; g.fillStyle = `rgb(${122 * tone | 0},${80 * tone | 0},${44 * tone | 0})`; g.fillRect(0, p * ph, N, ph);
+      for (let k = 0; k < 70; k++) { const y = p * ph + r() * ph; g.strokeStyle = `rgba(${r() < 0.5 ? '40,24,10' : '170,120,70'},${0.05 + r() * 0.12})`; g.lineWidth = 0.6 + r() * 1.6; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= N; x += 128) g.lineTo(x, y + Math.sin(x * 0.01 + k) * 2 * (x < N ? 1 : 0)); g.stroke(); }
+      g.fillStyle = 'rgba(20,10,4,.55)'; g.fillRect(0, p * ph, N, 2.5);
+    }
+    grain(12);
+  } else {
+    const cfg = { dark: ['#2a2018', 'rgba(14,9,6,A)', 'rgba(70,52,38,A)', 16], felt: ['#1d5a42', 'rgba(10,44,30,A)', 'rgba(50,120,90,A)', 26], linen: ['#e6e2d8', 'rgba(200,194,180,A)', 'rgba(255,253,246,A)', 8] }[style] || ['#444', 'rgba(0,0,0,A)', 'rgba(255,255,255,A)', 10];
+    g.fillStyle = cfg[0]; g.fillRect(0, 0, N, N);
+    for (let i = 0; i < 160; i++) blob(r() * N, r() * N, 40 + r() * 160, cfg[1 + (i & 1)], (0.1 + r() * 0.2).toFixed(2));
+    grain(cfg[3]);
+  }
+  const t = new THREE.CanvasTexture(c); return t;
 }
 function roundedRect(w, h, r) {
   const x = -w * CM / 2, y = -h * CM / 2, W = w * CM, H = h * CM, rr = Math.min(r, w / 2, h / 2) * CM; const s = new THREE.Shape();

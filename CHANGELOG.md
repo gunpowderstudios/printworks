@@ -1,5 +1,16 @@
 # Changelog
 
+## PrintWorks 2.7 — 2026-12-18
+
+### Added
+- **Scene** in 3D World. Build a box, cards, dice, booklet or board, press "Add this to the scene", and lay several items out together on a table. Drag items to move them, turn them, duplicate or delete them. Choose a dark table, green felt, wood or light linen (or none, for a transparent PNG with soft shadows).
+- **Board** product: a flat game board or mat from a PDF page, with thickness.
+- **Scattered cards**: drop any number of cards (up to 60) on the table at random angles, some face up and some face down.
+- Scene PNG export crops round the items with the table behind them.
+
+### Fixed
+- Thin card layers no longer flicker (better depth precision).
+
 ## PrintWorks 2.6 — 2026-12-18
 
 ### Added
