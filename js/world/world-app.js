@@ -378,7 +378,10 @@ $('itRight').addEventListener('click', () => world.selected && turnItem(world.se
 $('itDup').addEventListener('click', () => { if (!world.selected) return; const c = world.duplicateItem(world.selected); c.userData.srcKind = world.selected.userData.kind || world.selected.userData.srcKind; c.userData.kind = null; world.select(c); renderItems(); sceneCount(); });
 $('itDel').addEventListener('click', () => { if (!world.selected) return; const k = world.selected.userData.kind; if (k && S.slots[k] && S.slots[k].node === world.selected) delete S.slots[k]; world.removeItem(world.selected); sceneCount(); renderItems(); $('exportBtn').disabled = !world.items.length; $('empty').style.display = world.items.length ? 'none' : ''; });
 $('sceneClear').addEventListener('click', () => { world.clearScene(); S.counts = {}; S.slots = {}; sceneCount(); showScene(false); });
-$('table').addEventListener('change', e => world.setTable(e.target.value));
+$('table').addEventListener('change', e => { world.setTable(e.target.value); if (e.target.value === 'white' && $('reflect').value === '0') { $('reflect').value = '0.2'; world.setOption('reflect', 0.2); } });
+$('reflect').addEventListener('change', e => world.setOption('reflect', +e.target.value));
+const arrangeNow = mode => { if (world.items.length < 2) { note('sceneNote', 'Add at least two things to the scene first.', 'warn'); return; } world.arrange(mode); world.refit(); world.renderNow(); };
+$('tidyBtn').addEventListener('click', () => arrangeNow('tidy')); $('aroundBtn').addEventListener('click', () => arrangeNow('around'));
 const itemName = kind => NAMES[kind] + (kind === 'cards' ? ' (' + $('cdLayout').selectedOptions[0].text.toLowerCase() + ')' : kind === 'booklet' && $('bkMode').value === 'open' ? ' (open)' : '');
 function sceneCount() { const n = world.items.length; $('sceneTab').textContent = 'Scene' + (n ? ' (' + n + ')' : ''); }
 $('addChk').addEventListener('change', e => {
@@ -394,7 +397,7 @@ $('addChk').addEventListener('change', e => {
 });
 /* ---------------------------------------------------------------- save and open a scene */
 const SECTIONS = { box: 'boxSection', booklet: 'bookletSection', cards: 'cardsSection', dice: 'diceSection', tokens: 'tokensSection', meeples: 'meeplesSection', figurines: 'figSection', board: 'boardSection' };
-const LOOK_IDS = ['finish', 'light', 'shadow', 'lens', 'bg', 'table', 'quality'];
+const LOOK_IDS = ['finish', 'light', 'shadow', 'lens', 'bg', 'table', 'reflect', 'quality'];
 const toB64 = bytes => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(new Blob([bytes])); });
 const fromB64 = async b64 => new Uint8Array(await (await fetch('data:application/octet-stream;base64,' + b64)).arrayBuffer());
 const srcKind = n => n.userData.kind || n.userData.srcKind;

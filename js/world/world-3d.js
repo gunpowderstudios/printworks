@@ -53,7 +53,7 @@ export class World3D {
     this.fill = new THREE.DirectionalLight(0xffffff, 0.9); this.fill.position.set(7, 1, 6); this.camera.add(this.fill); this.camera.add(this.fill.target); this.fill.target.position.set(0, 0, -20);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0xb9b3aa, 0.55); this.scene.add(this.hemi);
     this.product = null; this.size = { w: 100, h: 100, d: 30 }; this.shadowMesh = null;
-    this.opts = { finish: 'satin', light: 'studio', shadow: 0.5, bg: 'transparent' };
+    this.opts = { finish: 'satin', light: 'studio', shadow: 0.5, bg: 'transparent', reflect: 0 }; this.mirror = null; this.mirrorMap = new Map(); this.mirrorU = { uH: { value: 6 }, uK: { value: 0.3 } };
     this.sceneGroup = new THREE.Group(); this.sceneGroup.userData.isScene = true; this.sceneGroup.userData.minEl = 34; this.items = []; this.sceneMode = false; this.selected = null; this.selHelper = null; this.table = null; this.tableStyle = 'none'; this.extent = null; this.ray = new THREE.Raycaster();
     this.needs = true; this.anim = null; this.running = true;
     this.resize(); new ResizeObserver(() => this.resize()).observe(container);
@@ -73,9 +73,9 @@ export class World3D {
       if (k >= 1) this.anim = null;
     }
     const moved = this.controls.update(); // damping and auto-rotate
-    if (this.needs || moved || this.controls.autoRotate) { this.needs = false; this.renderer.render(this.scene, this.camera); }
+    if (this.needs || moved || this.controls.autoRotate) { this.needs = false; this.syncMirror(); this.renderer.render(this.scene, this.camera); }
   }
-  renderNow() { this.controls.update(); this.renderer.render(this.scene, this.camera); }
+  renderNow() { this.controls.update(); this.syncMirror(); this.renderer.render(this.scene, this.camera); }
 
   /* ---- camera ---------------------------------------------------------------------------- */
   target() { if (this.sceneMode && this.extent) return this.extent.center.clone(); return new THREE.Vector3(0, this.size.h * CM / 2, 0); }
@@ -124,7 +124,8 @@ export class World3D {
   }
   applyFinish() {
     const f = FINISHES[this.opts.finish] || FINISHES.satin; if (!this.product) return;
-    this.product.traverse(o => {
+    const roots = [this.product]; if (this.mirror) roots.push(this.mirror);
+    for (const root of roots) root.traverse(o => {
       if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m.userData.finish) continue;
@@ -139,6 +140,7 @@ export class World3D {
     if (k === 'finish') this.applyFinish();
     if (k === 'light') this.applyLight();
     if (k === 'shadow') { if (this.sceneMode) this.applyShadows(); else this.updateShadow(); }
+    if (k === 'reflect') { this.mirrorU.uK.value = +v; this.refreshMirror(); }
     if (k === 'bg') this.hooks.onBg && this.hooks.onBg(v);
     this.dirty();
   }
@@ -149,7 +151,7 @@ export class World3D {
 
   /* ---- products --------------------------------------------------------------------------- */
   setProduct(group, size) {
-    this.select(null); this.sceneMode = false; if (this.table) this.table.visible = false;
+    this.select(null); this.sceneMode = false; if (this.table) this.table.visible = false; this.refreshMirror();
     if (this.product) { this.scene.remove(this.product); if (!this.product.userData.isScene && !this.isItemBody(this.product)) this.disposeTree(this.product); }
     this.product = group; this.size = size; this.scene.add(group); this.applyFinish(); this.updateShadow();
   }
@@ -162,7 +164,7 @@ export class World3D {
     node.userData.body = body; node.userData.size = size; if (name) node.userData.name = name;
     if (!body.userData.ownShadow) { const sh = this.makeShadow(size.foot || { w: size.w, d: size.d }); node.add(sh); node.userData.shadow = sh; }
     if (this.sceneMode) node.add(body);
-    this.updateExtent(); this.applyShadows(); this.applyFinish(); if (this.selected === node) this.updateSel(); this.dirty();
+    this.updateExtent(); this.applyShadows(); this.applyFinish(); if (this.sceneMode) this.refreshMirror(); if (this.selected === node) this.updateSel(); this.dirty();
   }
   /* take the current single product out of the viewer so it can become an item in the scene */
   releaseProduct() {
@@ -178,13 +180,13 @@ export class World3D {
     if (this.product && this.product !== this.sceneGroup) { this.scene.remove(this.product); if (!this.product.userData.isScene && !this.isItemBody(this.product)) this.disposeTree(this.product); }
     this.product = this.sceneGroup; if (!this.sceneGroup.parent) this.scene.add(this.sceneGroup);
     for (const n of this.items) if (n.userData.body.parent !== n) n.add(n.userData.body);
-    this.sceneMode = true; this.clearFloorShadow(); this.updateExtent(); this.applyFinish(); this.applyShadows(); this.setTable(this.tableStyle); this.dirty();
+    this.sceneMode = true; this.clearFloorShadow(); this.updateExtent(); this.applyFinish(); this.applyShadows(); this.setTable(this.tableStyle); this.refreshMirror(); this.dirty();
   }
   addItem(body, size, { name = 'Item', attach = true } = {}) {
     const node = new THREE.Group(); if (attach) node.add(body); node.userData.body = body; node.userData.name = name; node.userData.size = size;
     if (!body.userData.ownShadow) { const sh = this.makeShadow(size.foot || { w: size.w, d: size.d }); node.add(sh); node.userData.shadow = sh; }
     if (this.items.length) this.placeClear(node, body);
-    this.sceneGroup.add(node); this.items.push(node); this.updateExtent(); this.applyShadows(); this.applyFinish(); this.dirty(); return node;
+    this.sceneGroup.add(node); this.items.push(node); this.updateExtent(); this.applyShadows(); this.applyFinish(); this.refreshMirror(); this.dirty(); return node;
   }
   /* put a new item at the nearest free spot to the middle of the table, so scenes start out compact */
   placeClear(node, body) {
@@ -211,13 +213,13 @@ export class World3D {
     const b = nodeBox(node); return this.items.filter(n => { if (n === node || n.position.y <= node.position.y + 0.01) return false; const c = nodeBox(n).getCenter(new THREE.Vector3()); return c.x > b.min.x && c.x < b.max.x && c.z > b.min.z && c.z < b.max.z; });
   }
   duplicateItem(node) {
-    const c = node.clone(true); c.userData = { ...node.userData }; c.userData.body = c.children[0]; c.userData.shadow = c.children[1] || null; c.userData.name = node.userData.name;
-    c.position.x += 4; c.position.z += 4; this.sceneGroup.add(c); this.items.push(c); this.settle(c); this.updateExtent(); this.dirty(); return c;
+    const c = cloneNode(node); c.userData = { ...node.userData }; c.userData.body = c.children[0]; c.userData.shadow = c.children[1] || null; c.userData.name = node.userData.name;
+    c.position.x += 4; c.position.z += 4; this.sceneGroup.add(c); this.items.push(c); this.settle(c); this.updateExtent(); this.refreshMirror(); this.dirty(); return c;
   }
   removeItem(node) {
-    this.sceneGroup.remove(node); this.items = this.items.filter(n => n !== node); if (this.selected === node) this.select(null); this.updateExtent(); this.dirty();
+    this.sceneGroup.remove(node); this.items = this.items.filter(n => n !== node); if (this.selected === node) this.select(null); this.updateExtent(); this.refreshMirror(); this.dirty();
   }
-  clearScene() { for (const n of [...this.items]) { this.sceneGroup.remove(n); this.disposeTree(n); } this.items = []; this.select(null); this.updateExtent(); this.dirty(); }
+  clearScene() { for (const n of [...this.items]) { this.sceneGroup.remove(n); this.disposeTree(n); } this.items = []; this.select(null); this.updateExtent(); this.refreshMirror(); this.dirty(); }
   updateExtent() {
     const b = new THREE.Box3(); for (const n of this.items) { n.updateMatrixWorld(true); b.union(nodeBox(n)); }
     if (b.isEmpty()) { b.set(new THREE.Vector3(-8, 0, -8), new THREE.Vector3(8, 6, 8)); }
@@ -241,6 +243,59 @@ export class World3D {
   }
   groundPoint(ev) { this.ray.setFromCamera(this.pointerNdc(ev), this.camera); const p = new THREE.Vector3(); return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : null; }
 
+  /* ---- reflection: a mirrored copy under the table that fades out with height ---------------------- */
+  fadeMat(m) {
+    const c = m.clone(); c.transparent = true; c.depthWrite = false; const U = this.mirrorU;
+    c.onBeforeCompile = sh => {
+      sh.uniforms.uH = U.uH; sh.uniforms.uK = U.uK;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vMy;').replace('#include <project_vertex>', '#include <project_vertex>\nvMy = (modelMatrix * vec4(transformed, 1.0)).y;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMy;\nuniform float uH;\nuniform float uK;').replace('#include <dithering_fragment>', 'gl_FragColor.a *= uK * clamp(1.0 + vMy / uH, 0.0, 1.0);\n#include <dithering_fragment>');
+    };
+    c.customProgramCacheKey = () => 'pw-mirror'; return c;
+  }
+  refreshMirror() {
+    if (this.mirror) { this.scene.remove(this.mirror); this.mirror.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => m.dispose()); } }); this.mirror = null; this.mirrorMap = new Map(); }
+    if (!this.sceneMode || !(+this.opts.reflect > 0) || !this.items.length) { this.dirty(); return; }
+    const g = new THREE.Group(); g.scale.y = -1; this.updateExtent(); this.mirrorU.uH.value = Math.max(3, this.extent.size.h * CM * 0.85);
+    for (const n of this.items) {
+      if (n.position.y > 0.01 || nodeBox(n).getSize(new THREE.Vector3()).y < 0.6) continue; // flat things (boards, mats) and things standing on others make no floor reflection
+      n.updateMatrixWorld(true); const c = cloneNode(n);
+      c.traverse(o => { if (!o.isMesh) return; if (o.material.userData && o.material.userData.isShadow) { o.visible = false; return; } o.renderOrder = -2; o.material = Array.isArray(o.material) ? o.material.map(m => this.fadeMat(m)) : this.fadeMat(o.material); });
+      g.add(c); this.mirrorMap.set(n, c);
+    }
+    this.mirror = g; this.scene.add(g); this.applyFinish(); this.dirty();
+  }
+  syncMirror() { if (!this.mirror) return; for (const [n, c] of this.mirrorMap) { c.position.copy(n.position); c.rotation.copy(n.rotation); } }
+
+  /* ---- tidy up: lay the items out neatly ---------------------------------------------------------- */
+  arrange(mode = 'tidy') {
+    const gap = 2.5; const riders = new Set(); for (const n of this.items) for (const r of this.ridersOf(n)) riders.add(r);
+    const base = this.items.filter(n => !riders.has(n)); if (base.length < 2) return;
+    const info = base.map(n => { const b = nodeBox(n), c = b.getCenter(new THREE.Vector3()), v = b.getSize(new THREE.Vector3()); return { n, w: v.x, d: v.z, h: v.y, ox: c.x - n.position.x, oz: c.z - n.position.z, area: v.x * v.z, riders: this.ridersOf(n) }; });
+    const put = (it, cx, cz) => { const nx = cx - it.ox, nz = cz - it.oz, dx = nx - it.n.position.x, dz = nz - it.n.position.z; it.n.position.x = nx; it.n.position.z = nz; for (const r of it.riders) { r.position.x += dx; r.position.z += dz; } };
+    const flat = i => i.h < 1.5 && i.area > 400, tall = i => i.h >= 5;
+    if (mode === 'around') {
+      const hero = info.filter(flat).sort((a, b) => b.area - a.area)[0] || info.slice().sort((a, b) => b.area - a.area)[0];
+      const rest = info.filter(i => i !== hero), back = rest.filter(tall).sort((a, b) => b.h - a.h), others = rest.filter(i => !tall(i)).sort((a, b) => b.area - a.area), sides = { left: [], right: [], front: [] }, order = ['left', 'right', 'front'];
+      others.forEach((i, k) => sides[order[k % 3]].push(i)); if (!back.length && sides.front.length > 1) back.push(sides.front.pop());
+      put(hero, 0, 0);
+      const row = (list, sgn) => { // rows along x, stepping outward from the hero's back (sgn -1) or front (+1) edge
+        let z = sgn * (hero.d / 2 + gap), i = 0; const maxW = Math.max(hero.w * 1.15, 40);
+        while (i < list.length) { const line = []; let w = 0; while (i < list.length && (!line.length || w + list[i].w + gap <= maxW)) { w += list[i].w + (line.length ? gap : 0); line.push(list[i++]); } const dd = Math.max(...line.map(l => l.d)); let x = -w / 2; for (const l of line) { put(l, x + l.w / 2, z + sgn * dd / 2); x += l.w + gap; } z += sgn * (dd + gap); }
+      };
+      const col = (list, sgn) => { let x = sgn * (hero.w / 2 + gap), i = 0; const maxD = Math.max(hero.d * 1.15, 40);
+        while (i < list.length) { const line = []; let d = 0; while (i < list.length && (!line.length || d + list[i].d + gap <= maxD)) { d += list[i].d + (line.length ? gap : 0); line.push(list[i++]); } const ww = Math.max(...line.map(l => l.w)); let z = -d / 2; for (const l of line) { put(l, x + sgn * ww / 2, z + l.d / 2); z += l.d + gap; } x += sgn * (ww + gap); }
+      };
+      row(back, -1); row(sides.front, 1); col(sides.left, -1); col(sides.right, 1);
+    } else {
+      const groups = [info.filter(tall).sort((a, b) => b.h - a.h), info.filter(i => !tall(i) && flat(i)).sort((a, b) => b.area - a.area), info.filter(i => !tall(i) && !flat(i)).sort((a, b) => b.area - a.area)];
+      const maxW = Math.max(60, Math.sqrt(info.reduce((t, i) => t + i.area, 0)) * 1.7); let z = 0; const placed = [];
+      for (const list of groups) { let i = 0; while (i < list.length) { const line = []; let w = 0; while (i < list.length && (!line.length || w + list[i].w + gap <= maxW)) { w += list[i].w + (line.length ? gap : 0); line.push(list[i++]); } const dd = Math.max(...line.map(l => l.d)); let x = -w / 2; for (const l of line) { put(l, x + l.w / 2, z + dd / 2); x += l.w + gap; placed.push(l); } z += dd + gap; } }
+    }
+    for (const it of info) this.settle(it.n);
+    this.updateExtent(); this.refreshMirror(); this.updateSel(); this.dirty();
+  }
+
   /* ---- table surfaces --------------------------------------------------------------------- */
   setTable(style) {
     this.tableStyle = style || 'none';
@@ -248,9 +303,12 @@ export class World3D {
       const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
       this.table = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), m); this.table.rotation.x = -Math.PI / 2; this.table.position.y = -0.004; this.table.raycast = () => {}; this.scene.add(this.table);
     }
-    const on = this.sceneMode && this.tableStyle !== 'none'; this.table.visible = on;
+    const on = this.sceneMode && this.tableStyle !== 'none'; this.table.visible = on; this.table.renderOrder = -3;
     if (on) {
-      const m = this.table.material; if (m.map) m.map.dispose(); const t = tableTexture(this.tableStyle); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(100, 100); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.needsUpdate = true;
+      const m = this.table.material; if (m.map) m.map.dispose(); m.depthWrite = false;
+      if (this.tableStyle === 'white') { m.map = null; m.color.set(0xffffff); m.roughness = 0.5; m.envMapIntensity = 0.2; }
+      else { const t = tableTexture(this.tableStyle); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(100, 100); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; m.map = t; m.color.set(0xffffff); m.roughness = 0.95; m.envMapIntensity = 0.25; }
+      m.needsUpdate = true;
     }
     this.dirty();
   }
@@ -295,7 +353,7 @@ export class World3D {
     const saved = { size: R.getSize(new THREE.Vector2()), pr: R.getPixelRatio(), aspect: cam.aspect, pos: cam.position.clone(), zoom: cam.zoom, auto: this.controls.autoRotate };
     const wasDamp = this.controls.enableDamping; this.controls.enableDamping = false; this.controls.autoRotate = false;
     const bgSaved = this.scene.background; this.scene.background = null; R.setClearColor(0x000000, 0);
-    if (this.sceneMode) this.updateExtent();
+    if (this.sceneMode) { this.updateExtent(); this.syncMirror(); }
     const tableOn = !!(this.table && this.table.visible); const helperVis = this.selHelper ? this.selHelper.visible : true; if (this.selHelper) this.selHelper.visible = false; if (tableOn) this.table.visible = false;
     try {
       const max = Math.min(this.maxSide(), 12000);
@@ -337,6 +395,7 @@ export class World3D {
         cw = Math.min(cw, side); ch = Math.min(ch, side);
         const sx = Math.max(0, Math.min(side - cw, Math.round((bb.x0 + bb.x1) / 2 - cw / 2))), sy = Math.max(0, Math.min(side - ch, Math.round((bb.y0 + bb.y1) / 2 - ch / 2)));
         out = document.createElement('canvas'); out.width = Math.max(1, Math.round(cw / ss)); out.height = Math.max(1, Math.round(ch / ss)); og = out.getContext('2d'); og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
+        if (this.tableStyle === 'white') { og.fillStyle = '#ffffff'; og.fillRect(0, 0, out.width, out.height); }
         og.drawImage(big.c, sx, sy, cw, ch, 0, 0, out.width, out.height);
       } else {
         out = document.createElement('canvas'); out.width = Math.max(1, Math.round(cw / ss)); out.height = Math.max(1, Math.round(ch / ss));
@@ -576,6 +635,8 @@ export function buildFigurines(world, { model, size = 30, colors = null, swap = 
   root.userData.ownShadow = true; root.userData.minEl = 14; root.userData.size = { w: W, h: size, d: D, foot: { w: W, d: D } }; return root;
 }
 
+/* clone an item without three.js trying to serialise its whole model into userData */
+function cloneNode(n) { const ud = n.userData; n.userData = { name: ud.name }; try { return n.clone(true); } finally { n.userData = ud; } }
 function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 /* box of everything solid in a body, ignoring shadow planes */
 const _tb = new THREE.Box3();

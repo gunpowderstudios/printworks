@@ -1,5 +1,15 @@
 # Changelog
 
+## PrintWorks 2.11 — 2026-12-18
+
+### Added
+- **Reflection** in scenes. A soft mirror image under everything that fades out with height, like a glossy studio floor. Works on a transparent PNG, on the new **White floor**, and on the tables. Off, Soft, Medium or Strong.
+- **White floor** table style for clean product shots (choosing it turns on a soft reflection).
+- **Tidy up** lays everything out neatly (tall things at the back, boards in the middle, small things at the front). **Around the board** puts the board in the middle and arranges the rest around it. Things standing on another item move with it.
+
+### Fixed
+- Duplicating an item in a scene is faster (it no longer copies the whole model's images).
+
 ## PrintWorks 2.10 — 2026-12-18
 
 ### Added
