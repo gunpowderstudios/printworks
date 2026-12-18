@@ -224,7 +224,9 @@
           <div class="row" style="flex-wrap:wrap"><button class="btn" id="itLeft" type="button">↺ 15°</button><button class="btn" id="itRight" type="button">↻ 15°</button><button class="btn" id="itDup" type="button">Duplicate</button><button class="btn" id="itDel" type="button">Delete</button></div>
         </div>
         <div class="row"><label for="table">Table</label><select id="table"><option value="none">None (transparent)</option><option value="dark" selected>Dark table</option><option value="felt">Green felt</option><option value="wood">Wood</option><option value="linen">Light linen</option></select></div>
-        <button class="btn" id="sceneClear" type="button">Clear the scene</button>
+        <div class="row" style="flex-wrap:wrap"><button class="btn" id="sceneSave" type="button">Save scene…</button><button class="btn" id="sceneOpen" type="button">Open scene…</button><button class="btn" id="sceneClear" type="button">Clear the scene</button></div>
+        <input type="file" id="sceneFile" accept=".pw3d,.json,application/json" hidden>
+        <p class="note" id="sceneNote">A saved scene keeps your layout and settings and also contains the PDFs and 3D files it was made from, so it can be big and needs nothing else to reopen.</p>
       </div>
 
       <div class="section">
@@ -270,6 +272,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.9"></script>
+<script type="module" src="js/world/world-app.js?v=2.10"></script>
 </body>
 </html>

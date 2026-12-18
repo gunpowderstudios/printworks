@@ -1,5 +1,10 @@
 # Changelog
 
+## PrintWorks 2.10 — 2026-12-18
+
+### Added
+- **Save scene / Open scene.** Save a scene as a .pw3d file and bring it back later exactly as you left it: every item's position and turn, duplicates, each product's settings (such as which booklet spread you turned to), the table, finish, lighting and camera angle. The file also contains the PDFs and 3D files the scene was made from, so reopening needs nothing else (the file can be large if your PDFs are).
+
 ## PrintWorks 2.9 — 2026-12-18
 
 ### Added

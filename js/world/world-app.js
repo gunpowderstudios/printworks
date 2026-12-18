@@ -272,8 +272,8 @@ async function loadModel(file) {
   if (!file) return; busy('Reading ' + file.name);
   try {
     const buf = await file.arrayBuffer(), ext = (file.name.split('.').pop() || '').toLowerCase();
-    if (ext === 'stl') { const { STLLoader } = await import('three/addons/STLLoader.js'); let geo = new STLLoader().parse(buf); try { const { toCreasedNormals } = await import('../vendor/utils/BufferGeometryUtils.js'); geo = toCreasedNormals(geo, Math.PI / 6); } catch (e) { geo.computeVertexNormals(); } S.model = { kind: 'stl', geometry: geo, name: file.name }; $('fgPalette').value = 'single'; $('fgColor').value = '#c8c4bb'; }
-    else if (ext === 'glb') { const { GLTFLoader } = await import('three/addons/GLTFLoader.js'); const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); S.model = { kind: 'glb', object: gltf.scene, name: file.name }; $('fgPalette').value = 'model'; }
+    if (ext === 'stl') { const { STLLoader } = await import('three/addons/STLLoader.js'); let geo = new STLLoader().parse(buf); try { const { toCreasedNormals } = await import('../vendor/utils/BufferGeometryUtils.js'); geo = toCreasedNormals(geo, Math.PI / 6); } catch (e) { geo.computeVertexNormals(); } S.model = { kind: 'stl', geometry: geo, name: file.name, bytes: buf }; $('fgPalette').value = 'single'; $('fgColor').value = '#c8c4bb'; }
+    else if (ext === 'glb') { const { GLTFLoader } = await import('three/addons/GLTFLoader.js'); const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)); S.model = { kind: 'glb', object: gltf.scene, name: file.name, bytes: buf }; $('fgPalette').value = 'model'; }
     else throw new Error('Please choose a .glb or .stl file. (.gltf files with separate textures are not supported.)');
     note('fgInfo', file.name + ' loaded. Use "The model is lying down" if it is on its side.', 'good'); await rebuild(true);
   } catch (e) { console.error(e); note('fgInfo', 'Could not read that file: ' + (e.message || e), 'bad'); busy(''); }
@@ -375,7 +375,7 @@ function turnItem(deg) {
 $('itRot').addEventListener('input', e => turnItem(+e.target.value));
 $('itLeft').addEventListener('click', () => world.selected && turnItem(world.selected.rotation.y * 180 / Math.PI + 15));
 $('itRight').addEventListener('click', () => world.selected && turnItem(world.selected.rotation.y * 180 / Math.PI - 15));
-$('itDup').addEventListener('click', () => { if (!world.selected) return; const c = world.duplicateItem(world.selected); c.userData.kind = null; world.select(c); renderItems(); sceneCount(); });
+$('itDup').addEventListener('click', () => { if (!world.selected) return; const c = world.duplicateItem(world.selected); c.userData.srcKind = world.selected.userData.kind || world.selected.userData.srcKind; c.userData.kind = null; world.select(c); renderItems(); sceneCount(); });
 $('itDel').addEventListener('click', () => { if (!world.selected) return; const k = world.selected.userData.kind; if (k && S.slots[k] && S.slots[k].node === world.selected) delete S.slots[k]; world.removeItem(world.selected); sceneCount(); renderItems(); $('exportBtn').disabled = !world.items.length; $('empty').style.display = world.items.length ? 'none' : ''; });
 $('sceneClear').addEventListener('click', () => { world.clearScene(); S.counts = {}; S.slots = {}; sceneCount(); showScene(false); });
 $('table').addEventListener('change', e => world.setTable(e.target.value));
@@ -392,6 +392,69 @@ $('addChk').addEventListener('change', e => {
   }
   sceneCount();
 });
+/* ---------------------------------------------------------------- save and open a scene */
+const SECTIONS = { box: 'boxSection', booklet: 'bookletSection', cards: 'cardsSection', dice: 'diceSection', tokens: 'tokensSection', meeples: 'meeplesSection', figurines: 'figSection', board: 'boardSection' };
+const LOOK_IDS = ['finish', 'light', 'shadow', 'lens', 'bg', 'table', 'quality'];
+const toB64 = bytes => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(new Blob([bytes])); });
+const fromB64 = async b64 => new Uint8Array(await (await fetch('data:application/octet-stream;base64,' + b64)).arrayBuffer());
+const srcKind = n => n.userData.kind || n.userData.srcKind;
+const pdfFor = kind => { const s = kind === S.active ? { info: S.info, name: S.name } : S.per[kind]; return s && s.info ? { bytes: s.info.bytes, name: s.name || s.info.name } : null; };
+async function saveScene() {
+  if (!world.items.length) { note('sceneNote', 'Add something to the scene first.', 'warn'); return; }
+  busy('Saving the scene');
+  try {
+    const kinds = [...new Set(world.items.map(srcKind).filter(Boolean))], products = {};
+    for (const k of kinds) {
+      const inputs = {}; document.querySelectorAll('#' + SECTIONS[k] + ' input, #' + SECTIONS[k] + ' select').forEach(el => { if (el.id && el.type !== 'file') inputs[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
+      const pd = pdfFor(k); const prod = { inputs, pdf: pd ? { name: pd.name, b64: await toB64(pd.bytes) } : null };
+      if (k === 'box') prod.box = JSON.parse(JSON.stringify(S.box));
+      if (k === 'figurines' && S.model && S.model.bytes) prod.model = { kind: S.model.kind, name: S.model.name, b64: await toB64(new Uint8Array(S.model.bytes)) };
+      products[k] = prod;
+    }
+    const look = {}; for (const id of LOOK_IDS) look[id] = $(id).value;
+    const o = world.getOrbit(), t = world.controls.target;
+    const data = { app: 'printworks-3d', version: 1, saved: new Date().toISOString(), look, camera: { az: o.az, el: o.el, dist: o.dist, target: [t.x, t.y, t.z] }, products,
+      items: world.items.map(n => ({ kind: srcKind(n), dup: !n.userData.kind, x: n.position.x, y: n.position.y, z: n.position.z, ry: n.rotation.y })) };
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'printworks-scene.pw3d'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+    note('sceneNote', 'Saved printworks-scene.pw3d (' + (blob.size / 1048576).toFixed(1) + ' MB). It includes your PDFs and 3D files. Use Open scene to bring it back.', 'good');
+  } catch (e) { console.error(e); note('sceneNote', 'Could not save the scene: ' + (e.message || e), 'bad'); }
+  finally { busy(''); }
+}
+async function openScene(file) {
+  if (!file) return; busy('Opening ' + file.name);
+  try {
+    const data = JSON.parse(await file.text()); if (data.app !== 'printworks-3d') throw new Error('This is not a Printworks 3D scene file.');
+    world.clearScene(); S.slots = {}; S.counts = {}; S.per = {}; S.model = null; Object.assign(S, { info: null, r: null, rKey: null, rRaw: null, name: '', cache: new Map() }); sceneCount();
+    const kinds = Object.keys(data.products);
+    for (const kind of kinds) {
+      const prod = data.products[kind]; busy('Rebuilding the ' + (NAMES[kind] || kind).toLowerCase());
+      setProduct(kind);
+      if (prod.pdf) await loadFile(new File([await fromB64(prod.pdf.b64)], prod.pdf.name, { type: 'application/pdf' }));
+      if (prod.model) await loadModel(new File([await fromB64(prod.model.b64)], prod.model.name));
+      for (const [id, v] of Object.entries(prod.inputs)) { const el = $(id); if (!el) continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
+      if (kind === 'box' && prod.box) { S.box = prod.box; writeDims(); renderFaceTable(); }
+      if (kind === 'booklet') { $('bkOpenCtl').hidden = $('bkMode').value !== 'open'; $('bkClosedCtl').hidden = $('bkMode').value === 'open'; }
+      await rebuild(false); if (!S.built) continue;
+      $('addChk').checked = true; $('addChk').dispatchEvent(new Event('change'));
+    }
+    setProduct('scene'); // attaches every model to the table before the layout is applied
+    for (const it of data.items) {
+      let node = null; const slot = S.slots[it.kind]; if (!slot) continue;
+      if (!it.dup) node = slot.node; else { node = world.duplicateItem(slot.node); node.userData.kind = null; node.userData.srcKind = it.kind; }
+      node.position.set(it.x, it.y, it.z); node.rotation.y = it.ry;
+    }
+    for (const [id, v] of Object.entries(data.look || {})) { const el = $(id); if (!el) continue; el.value = v; el.dispatchEvent(new Event('change')); el.dispatchEvent(new Event('input')); }
+    world.updateExtent();
+    if (data.camera) { world.controls.target.set(...data.camera.target); world.setOrbit(data.camera.az, data.camera.el, data.camera.dist); world.controls.update(); }
+    sceneCount(); renderItems(); world.renderNow(); note('sceneNote', 'Opened ' + file.name + '.', 'good');
+  } catch (e) { console.error(e); note('sceneNote', 'Could not open that scene: ' + (e.message || e), 'bad'); }
+  finally { busy(''); }
+}
+$('sceneSave').addEventListener('click', saveScene);
+$('sceneOpen').addEventListener('click', () => $('sceneFile').click());
+$('sceneFile').addEventListener('change', e => { openScene(e.target.files[0]); e.target.value = ''; });
+
 // drag items about on the table
 {
   const stage = $('stage'); let drag = null;
