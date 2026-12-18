@@ -1,5 +1,14 @@
 # Changelog
 
+## PrintWorks 2.8 — 2026-12-18
+
+### Added
+- **Open booklets.** Rule booklets now show as a real open booklet: curved pages, a stapled spine, page thickness and a soft shadow in the gutter. Turn to any spread with ◀ ▶ (or the arrow keys), or pick the left and right pages yourself. Works with single-page PDFs or printer spreads. The pages under each side follow where you have turned to. A closed booklet is still available.
+- **Add to scene** tick box on every product. Tick it and the item joins your Scene and stays up to date as you change it. Each product now remembers its own PDF, so the box, cards and rule booklet can all come from different files.
+
+### Fixed
+- The soft floor shadow no longer ends in a hard edge, and PNG exports are cropped tighter around the product.
+
 ## PrintWorks 2.7 — 2026-12-18
 
 ### Added

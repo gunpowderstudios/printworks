@@ -1,5 +1,5 @@
 /* 3D World: the page's logic. */
-import { World3D, buildBox, buildBooklet, buildCards, buildDice, buildBoard, VIEWS } from './world-3d.js';
+import { World3D, buildBox, buildBooklet, buildCards, buildDice, buildBoard, buildOpenBooklet, VIEWS } from './world-3d.js';
 import * as P from './world-pdf.js';
 
 const $ = id => document.getElementById(id);
@@ -12,9 +12,9 @@ const FACES = [
 const BG = { transparent: '#ffffff', white: '#ffffff', warm: '#efe9dc', grey: '#8b8f93', dark: '#15171a' };
 
 const world = new World3D($('stage'), { onBg: v => { $('stage').className = 'stage bg-' + v; }, onSelect: n => sceneUi(n) });
-window.__world = world; window.__lib = { buildBox, buildBooklet, buildCards, buildDice, buildBoard }; // handy for testing
+window.__world = world; window.__lib = { buildBox, buildBooklet, buildCards, buildDice, buildBoard, buildOpenBooklet }; // handy for testing
 
-const S = { product: 'box', info: null, r: null, rRaw: null, name: '', box: { w: 207, h: 207, d: 50, faces: {} }, cache: new Map(), token: 0, built: false, spin: false, lastSize: null, counts: {} };
+const S = { product: 'box', info: null, r: null, rRaw: null, name: '', box: { w: 207, h: 207, d: 50, faces: {} }, cache: new Map(), token: 0, built: false, spin: false, lastSize: null, counts: {}, per: {}, active: 'box', slots: {}, spreads: [] };
 
 /* ---------------------------------------------------------------- helpers */
 const busy = t => { $('busyText').textContent = t || 'Working…'; $('busy').classList.toggle('on', !!t); };
@@ -44,7 +44,7 @@ async function loadFile(file) {
     detectTemplate(S.info);
     S.r = null; S.rRaw = null; await ensureRenderer();
     $('dropHint').textContent = file.name + ' · ' + S.info.pages.length + ' page' + (S.info.pages.length === 1 ? '' : 's') + '. Drop another PDF to replace it.';
-    fillPageSelects(); autoAssign(); await rebuild(true);
+    fillPageSelects(); if (S.product === 'box') autoAssign(); else note('pdfNote', ''); await rebuild(true);
   } catch (e) { console.error(e); note('pdfNote', 'Could not read that PDF: ' + (e.message || e), 'bad'); busy(''); }
 }
 async function ensureRenderer() {
@@ -94,14 +94,43 @@ function writeDims() { $('dw').value = S.box.w; $('dh').value = S.box.h; $('dd')
 
 function fillPageSelects() {
   const n = S.info.pages.length; const opt = (i, extra = '') => `<option value="${i}">Page ${i + 1}${extra}</option>`;
-  const all = Array.from({ length: n }, (_, i) => opt(i)).join('');
-  $('bkFront').innerHTML = all; $('bkBack').innerHTML = all; $('bkBack').value = String(n - 1);
-  $('cdBack').innerHTML = '<option value="-1">Plain white back</option>' + all; $('cdBack').value = n > 1 ? String(n - 1) : '-1';
-  $('cdFronts').value = n > 1 ? '1-' + Math.min(5, n - 1) : '1';
-  const r = pageRect(S.info, 0), f = mm(r); $('bkW').value = round1(f.w); $('bkH').value = round1(f.h); $('bkT').value = round1(Math.max(1, n * 0.1));
-  $('cdW').value = round1(f.w); $('cdH').value = round1(f.h);
-  $('bdPage').innerHTML = all; $('bdW').value = round1(f.w); $('bdH').value = round1(f.h);
+  const all = Array.from({ length: n }, (_, i) => opt(i)).join(''); const p = S.product;
+  const r = pageRect(S.info, 0), f = mm(r);
+  if (p === 'booklet') {
+    $('bkFront').innerHTML = all; $('bkBack').innerHTML = all; $('bkBack').value = String(n - 1);
+    $('bkKind').value = f.w / f.h > 1.25 ? 'spread' : 'single'; bookletSizes(); fillBooklet();
+  } else if (p === 'cards') {
+    $('cdBack').innerHTML = '<option value="-1">Plain white back</option>' + all; $('cdBack').value = n > 1 ? String(n - 1) : '-1';
+    $('cdFronts').value = n > 1 ? '1-' + Math.min(5, n - 1) : '1'; $('cdW').value = round1(f.w); $('cdH').value = round1(f.h);
+  } else if (p === 'board') {
+    $('bdPage').innerHTML = all; $('bdW').value = round1(f.w); $('bdH').value = round1(f.h);
+  }
 }
+function bookletSizes() {
+  const n = S.info.pages.length, f = mm(pageRect(S.info, 0)), spread = $('bkKind').value === 'spread';
+  $('bkW').value = round1(spread ? f.w / 2 : f.w); $('bkH').value = round1(f.h); $('bkT').value = round1(Math.max(1, (spread ? n * 2 : n) * 0.1));
+}
+/* which pages sit on the left and right for each spread, as you turn through the booklet */
+function fillBooklet() {
+  const n = S.info.pages.length, kind = $('bkKind').value, sp = [];
+  if (kind === 'spread') { for (let i = 0; i < n; i++) sp.push({ page: i, label: 'Spread ' + (i + 1) + (i === 0 ? ' (first)' : '') }); }
+  else {
+    const lab = (L, R) => L >= 0 && R >= 0 ? `Pages ${L + 1}–${R + 1}` : `Page ${(L >= 0 ? L : R) + 1}`;
+    if (n <= 1) sp.push({ L: -1, R: 0 }); else if (n === 2) sp.push({ L: 0, R: 1 });
+    else for (let i = 1; i <= n - 2; i += 2) sp.push({ L: i, R: i + 1 < n ? i + 1 : -1 });
+    sp.forEach(x => x.label = lab(x.L, x.R));
+  }
+  S.spreads = sp; $('bkSpread').innerHTML = sp.map((x, i) => `<option value="${i}">${x.label}</option>`).join('');
+  const pages = '<option value="-1">Blank page</option>' + Array.from({ length: n }, (_, i) => `<option value="${i}">Page ${i + 1}</option>`).join('');
+  $('bkL').innerHTML = pages; $('bkR').innerHTML = pages; $('bkLRrow').hidden = $('bkRRow').hidden = kind === 'spread'; applySpread();
+}
+function applySpread() { const x = S.spreads[+$('bkSpread').value || 0]; if (x && x.L !== undefined) { $('bkL').value = String(x.L); $('bkR').value = String(x.R); } }
+function turnBooklet(d) { const sel = $('bkSpread'), i = Math.max(0, Math.min(S.spreads.length - 1, (+sel.value || 0) + d)); if (i === +sel.value) return; sel.value = String(i); applySpread(); rebuildSoon(); }
+$('bkSpread').addEventListener('change', () => { applySpread(); rebuildSoon(); });
+$('bkPrev').addEventListener('click', () => turnBooklet(-1)); $('bkNext').addEventListener('click', () => turnBooklet(1));
+$('bkKind').addEventListener('change', () => { if (!S.info) return; bookletSizes(); fillBooklet(); rebuildSoon(); });
+$('bkMode').addEventListener('change', () => { const open = $('bkMode').value === 'open'; $('bkOpenCtl').hidden = !open; $('bkClosedCtl').hidden = open; rebuildSoon(); });
+window.addEventListener('keydown', e => { if (S.product !== 'booklet' || /input|select|textarea/i.test(e.target.tagName || '')) return; if (e.key === 'ArrowLeft') { turnBooklet(-1); e.preventDefault(); } else if (e.key === 'ArrowRight') { turnBooklet(1); e.preventDefault(); } });
 $('bdPage').addEventListener('change', () => { if (!S.info) return; const f = mm(pageRect(S.info, +$('bdPage').value)); $('bdW').value = round1(f.w); $('bdH').value = round1(f.h); });
 
 function renderFaceTable() {
@@ -150,9 +179,11 @@ async function rebuild(frame = false, renderArt = true) {
     else if (S.product === 'board') ({ grp, size } = await makeBoard(my));
     else ({ grp, size } = await makeDice(my));
     if (my !== rebuildToken) return;
-    world.footprint = size.foot; S.lastSize = size; world.setProduct(grp, size);
+    world.footprint = size.foot; S.lastSize = size;
+    const slot = S.slots[S.product]; if (slot) { world.swapBody(slot.node, grp, size, itemName(S.product)); slot.body = grp; slot.size = size; }
+    world.setProduct(grp, size);
     if (frame || !S.built) { world.view('left', false); } else world.refit();
-    S.built = true; $('empty').style.display = 'none'; $('hint').hidden = false; $('hint').textContent = 'Drag to turn · scroll to zoom · right-drag to move'; $('exportBtn').disabled = false; $('addBtn').disabled = false; world.renderNow();
+    S.built = true; $('empty').style.display = 'none'; $('hint').hidden = false; $('hint').textContent = 'Drag to turn · scroll to zoom · right-drag to move'; $('exportBtn').disabled = false; $('addChk').disabled = false; $('addChk').checked = !!S.slots[S.product]; world.renderNow();
   } catch (e) { console.error(e); note('boxNote', 'Something went wrong: ' + (e.message || e), 'bad'); }
   finally { if (my === rebuildToken) busy(''); }
 }
@@ -164,12 +195,28 @@ async function makeBox(my) {
   const front = b.faces.front; note('boxNote', front ? '' : 'Choose which page is the front.', front ? '' : 'warn');
   return { grp: buildBox(world, { w: b.w, h: b.h, d: b.d, faces }), size: { w: b.w, h: b.h, d: b.d, foot: { w: b.w, d: b.d } } };
 }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+async function pageCanvas(i, px) {
+  if (i < 0 || i >= S.info.pages.length) return null; const key = ['bkp', S.rKey, i, px].join('|'); if (S.cache.has(key)) return S.cache.get(key);
+  const c = await P.renderRect(S.r, i, pageRect(S.info, i), px); S.cache.set(key, c); if (S.cache.size > 24) S.cache.delete(S.cache.keys().next().value); return c;
+}
+const halfOf = (cv, side) => { const c = document.createElement('canvas'); c.width = Math.floor(cv.width / 2); c.height = cv.height; c.getContext('2d').drawImage(cv, side ? c.width : 0, 0, c.width, cv.height, 0, 0, c.width, cv.height); return c; };
 async function makeBooklet(my) {
   await ensureRenderer(); const w = +$('bkW').value || 148, h = +$('bkH').value || 210, t = +$('bkT').value || 3; const px = quality();
-  const fi = +$('bkFront').value, bi = +$('bkBack').value;
-  busy('Rendering the covers'); const front = await P.renderRect(S.r, fi, pageRect(S.info, fi), px);
-  const back = bi !== fi ? await P.renderRect(S.r, bi, pageRect(S.info, bi), px) : front;
-  return { grp: buildBooklet(world, { w, h, t, front, back }), size: { w, h, d: t, foot: { w, d: Math.max(t, 6) } } };
+  if ($('bkMode').value === 'closed') {
+    const fi = +$('bkFront').value, bi = +$('bkBack').value;
+    busy('Rendering the covers'); const front = await P.renderRect(S.r, fi, pageRect(S.info, fi), px);
+    const back = bi !== fi ? await P.renderRect(S.r, bi, pageRect(S.info, bi), px) : front;
+    return { grp: buildBooklet(world, { w, h, t, front, back }), size: { w, h, d: t, foot: { w, d: Math.max(t, 6) } } };
+  }
+  const n = S.info.pages.length; let L = null, R = null, fracL = 0.5; busy('Rendering the pages');
+  if ($('bkKind').value === 'spread') {
+    const pi = (S.spreads[+$('bkSpread').value || 0] || { page: 0 }).page; const full = await pageCanvas(pi, px * 2 > 6144 ? 6144 : px * 2); L = halfOf(full, 0); R = halfOf(full, 1); fracL = n > 1 ? pi / (n - 1) : 0.5;
+  } else {
+    const li = +$('bkL').value, ri = +$('bkR').value; L = await pageCanvas(li, px); R = await pageCanvas(ri, px); const lead = li >= 0 ? li : Math.max(0, ri - 1); fracL = n > 1 ? lead / n : 0.5;
+  }
+  const grp = buildOpenBooklet(world, { w, h, t, left: L, right: R, fracL: clamp(fracL, 0.08, 0.92) });
+  return { grp, size: { w: w * 2, h: grp.userData.openHeight, d: h, foot: { w: w * 1.9, d: h * 1.02 } } };
 }
 async function makeCards(my) {
   await ensureRenderer(); const w = +$('cdW').value || 63, h = +$('cdH').value || 88, r = +$('cdR').value || 3; const n = S.info.pages.length;
@@ -202,15 +249,28 @@ async function makeDice(my) {
 }
 
 /* ---------------------------------------------------------------- product switch */
+/* each product keeps its own PDF, so the box, the cards and the rule booklet can all come from different files */
+function swapPdf(from, to) {
+  S.per[from] = { info: S.info, r: S.r, rKey: S.rKey, rRaw: S.rRaw, name: S.name, cache: S.cache };
+  Object.assign(S, S.per[to] || { info: null, r: null, rKey: null, rRaw: null, name: '', cache: new Map() });
+}
 function setProduct(p) {
-  const was = S.product; S.product = p; S.built = false; document.querySelectorAll('#productSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  const was = S.product; if (p !== 'scene' && p !== S.active) { swapPdf(S.active, p); S.active = p; }
+  S.product = p; S.built = false; document.querySelectorAll('#productSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   const scene = p === 'scene';
   $('boxSection').hidden = p !== 'box'; $('bookletSection').hidden = p !== 'booklet'; $('cardsSection').hidden = p !== 'cards'; $('diceSection').hidden = p !== 'dice'; $('boardSection').hidden = p !== 'board';
   $('sceneSection').hidden = !scene; $('addSection').hidden = scene; $('artSection').hidden = scene;
   if (scene) { showScene(was !== 'scene'); return; }
-  $('dropHint').textContent = S.info ? S.name + ' · ' + S.info.pages.length + ' pages. Drop another PDF to replace it.' : p === 'box' ? "A printer's box dieline works as it is. Dieline lines are found and hidden for you." : p === 'dice' ? 'Optional: a PDF whose pages 1–6 are the die faces.' : 'Each page of the PDF is used as a face.';
+  if (p !== 'box') note('pdfNote', '');
+  $('addChk').checked = !!S.slots[p]; $('addChk').disabled = true;
+  $('dropHint').textContent = S.info ? S.name + ' · ' + S.info.pages.length + ' pages. Drop another PDF to replace it.' : p === 'box' ? "A printer's box dieline works as it is. Dieline lines are found and hidden for you." : p === 'dice' ? 'Optional: a PDF whose pages 1–6 are the die faces.' : p === 'booklet' ? 'Your rule booklet PDF: single pages or printer spreads.' : p === 'board' ? 'The PDF page to use as the board.' : 'Each page of the PDF is used as a face.';
   $('hint').textContent = 'Drag to turn · scroll to zoom · right-drag to move';
-  if (S.info || p === 'dice') rebuild(true); else { world.clearProduct(); $('empty').style.display = ''; $('empty').firstElementChild.innerHTML = '<b>Your 3D preview appears here</b>Drop in a PDF on the left. Drag to turn it, scroll to zoom, right-drag to move.'; $('exportBtn').disabled = true; $('addBtn').disabled = true; }
+  const slot = S.slots[p];
+  if (slot && slot.body) { // already in the scene: show that same model rather than building it again
+    world.footprint = slot.size.foot; S.lastSize = slot.size; world.setProduct(slot.body, slot.size); world.view('left', false); S.built = true;
+    $('empty').style.display = 'none'; $('hint').hidden = false; $('exportBtn').disabled = false; $('addChk').disabled = false; world.renderNow(); return;
+  }
+  if (S.info || p === 'dice') rebuild(true); else { world.clearProduct(); $('empty').style.display = ''; $('empty').firstElementChild.innerHTML = '<b>Your 3D preview appears here</b>Drop in a PDF on the left. Drag to turn it, scroll to zoom, right-drag to move.'; $('exportBtn').disabled = true; }
 }
 document.querySelectorAll('#productSeg button').forEach(b => b.addEventListener('click', () => setProduct(b.dataset.p)));
 
@@ -270,15 +330,22 @@ function turnItem(deg) { const n = world.selected; if (!n) return; n.rotation.y 
 $('itRot').addEventListener('input', e => turnItem(+e.target.value));
 $('itLeft').addEventListener('click', () => world.selected && turnItem(world.selected.rotation.y * 180 / Math.PI + 15));
 $('itRight').addEventListener('click', () => world.selected && turnItem(world.selected.rotation.y * 180 / Math.PI - 15));
-$('itDup').addEventListener('click', () => { if (!world.selected) return; const c = world.duplicateItem(world.selected); world.select(c); renderItems(); });
-$('itDel').addEventListener('click', () => { if (!world.selected) return; world.removeItem(world.selected); renderItems(); $('exportBtn').disabled = !world.items.length; $('empty').style.display = world.items.length ? 'none' : ''; });
-$('sceneClear').addEventListener('click', () => { world.clearScene(); S.counts = {}; showScene(false); });
+$('itDup').addEventListener('click', () => { if (!world.selected) return; const c = world.duplicateItem(world.selected); c.userData.kind = null; world.select(c); renderItems(); sceneCount(); });
+$('itDel').addEventListener('click', () => { if (!world.selected) return; const k = world.selected.userData.kind; if (k && S.slots[k] && S.slots[k].node === world.selected) delete S.slots[k]; world.removeItem(world.selected); sceneCount(); renderItems(); $('exportBtn').disabled = !world.items.length; $('empty').style.display = world.items.length ? 'none' : ''; });
+$('sceneClear').addEventListener('click', () => { world.clearScene(); S.counts = {}; S.slots = {}; sceneCount(); showScene(false); });
 $('table').addEventListener('change', e => world.setTable(e.target.value));
-$('addBtn').addEventListener('click', () => {
-  if (!S.built || !world.product || world.sceneMode) return;
-  const kind = S.product; S.counts[kind] = (S.counts[kind] || 0) + 1; const name = NAMES[kind] + (S.counts[kind] > 1 ? ' ' + S.counts[kind] : '') + (kind === 'cards' ? ' (' + $('cdLayout').selectedOptions[0].text.toLowerCase() + ')' : '');
-  const grp = world.releaseProduct(); const item = world.addItem(grp, S.lastSize, { name }); S.built = false;
-  setProduct('scene'); world.select(item);
+const itemName = kind => NAMES[kind] + (kind === 'cards' ? ' (' + $('cdLayout').selectedOptions[0].text.toLowerCase() + ')' : kind === 'booklet' && $('bkMode').value === 'open' ? ' (open)' : '');
+function sceneCount() { const n = world.items.length; $('sceneTab').textContent = 'Scene' + (n ? ' (' + n + ')' : ''); }
+$('addChk').addEventListener('change', e => {
+  const kind = S.product; if (kind === 'scene') return;
+  if (e.target.checked) {
+    if (!S.built || !world.product) { e.target.checked = false; return; }
+    const node = world.addItem(world.product, S.lastSize, { name: itemName(kind), attach: false }); node.userData.kind = kind; S.slots[kind] = { node, body: world.product, size: S.lastSize };
+    note('addNote', 'In your scene. It updates as you change it here. Open the Scene tab to lay everything out.', 'good');
+  } else {
+    const sl = S.slots[kind]; if (sl) { world.removeItem(sl.node); delete S.slots[kind]; } note('addNote', 'Tick to include this in your Scene. It stays up to date as you change it here.');
+  }
+  sceneCount();
 });
 // drag items about on the table
 {
