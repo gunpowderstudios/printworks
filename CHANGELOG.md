@@ -1,5 +1,13 @@
 # Changelog
 
+## PrintWorks 2.13 — 2026-12-18
+
+### Fixed
+- The view buttons under the 3D picture (Front, Back, Front right and so on) could not be clicked, because the 3D picture sat on top of them. They work again.
+
+### Changed
+- The intro text now talks about adding artwork to the panels.
+
 ## PrintWorks 2.12 — 2026-12-18
 
 ### Added
