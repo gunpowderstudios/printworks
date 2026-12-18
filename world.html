@@ -254,7 +254,7 @@
           <p class="note" id="tableNote">Any wood, fabric, paper or photo. It repeats across the table; make the tile size big to show it once.</p>
           <input type="file" id="tableFile" accept="image/*" hidden>
         </div>
-        <div class="row"><label for="reflect">Reflection</label><select id="reflect"><option value="0" selected>Off</option><option value="0.2">Soft</option><option value="0.34">Medium</option><option value="0.5">Strong</option></select></div>
+        <div class="row"><label for="reflect">Reflection</label><select id="reflect"><option value="0">Off</option><option value="0.2" selected>Soft</option><option value="0.34">Medium</option><option value="0.5">Strong</option></select></div>
         <div class="row" style="flex-wrap:wrap"><button class="btn" id="sceneSave" type="button">Save scene…</button><button class="btn" id="sceneOpen" type="button">Open scene…</button><button class="btn" id="sceneClear" type="button">Clear the scene</button></div>
         <input type="file" id="sceneFile" accept=".pw3d,.json,application/json" hidden>
         <p class="note" id="sceneNote">A saved scene keeps your layout and settings and also contains the PDFs and 3D files it was made from, so it can be big and needs nothing else to reopen.</p>
@@ -303,6 +303,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.14"></script>
+<script type="module" src="js/world/world-app.js?v=2.15"></script>
 </body>
 </html>

@@ -481,7 +481,7 @@ window.__export = o => world.exportPNG(o);
 /* ---------------------------------------------------------------- scene: items on a table */
 const NAMES = { box: 'Box', booklet: 'Booklet', cards: 'Cards', dice: 'Dice', board: 'Board', tokens: 'Tokens', meeples: 'Meeples', figurines: 'Figurines' };
 function showScene(first) {
-  world.tableStyle = $('table').value; world.setScene(); if (first || !S.sceneViewed) { world.view('left', false); S.sceneViewed = true; } else world.refit();
+  world.tableStyle = $('table').value; world.opts.reflect = +$('reflect').value; world.mirrorU.uK.value = world.opts.reflect; world.setScene(); if (first || !S.sceneViewed) { world.view('left', false); S.sceneViewed = true; } else world.refit();
   const n = world.items.length; $('empty').style.display = n ? 'none' : ''; if (!n) $('empty').firstElementChild.innerHTML = '<b>Your scene is empty</b>Build a box, cards, dice, booklet or board, then press “Add this to the scene”.';
   $('hint').hidden = !n; $('hint').textContent = 'Drag an item to move it · drag the table to turn the view · scroll to zoom'; $('exportBtn').disabled = !n; renderItems(); world.renderNow();
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## PrintWorks 2.15 — 2026-12-18
+
+### Changed
+- Reflection is now on (Soft) by default in a Scene. It was set to Off, so it looked like it had gone.
+
 ## PrintWorks 2.14 — 2026-12-18
 
 ### Added
