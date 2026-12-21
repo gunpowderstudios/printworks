@@ -1,5 +1,10 @@
 # Changelog
 
+## PrintWorks 2.23 — 2026-12-21
+
+### Changed
+- The PRINTWORKS logo in the top bar is now a link to the PrintWorks home page.
+
 ## PrintWorks 2.22 — 2026-12-18
 
 ### Added
