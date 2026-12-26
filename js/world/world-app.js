@@ -41,7 +41,7 @@ async function loadFile(file, fromSlots = false) {
   if (!file) return;
   busy('Reading ' + file.name);
   try {
-    S.cache.clear(); S.name = file.name.replace(/\.pdf$/i, ''); if (!fromSlots) { S.slotFiles[S.product] = {}; S.diceFaces = null; mapHist.undo.length = mapHist.redo.length = 0; }
+    S.cache.clear(); S.name = file.name.replace(/\.pdf$/i, ''); if (!fromSlots) { S.slotFiles[S.product] = {}; S.diceFaces = null; S.altPages = null; mapHist.undo.length = mapHist.redo.length = 0; }
     S.info = await P.openPdf(file, busy);
     detectTemplate(S.info);
     S.r = null; S.rRaw = null; await ensureRenderer();
@@ -228,13 +228,20 @@ async function makeBooklet(my) {
   const grp = buildOpenBooklet(world, { w, h, t, left: L, right: R, fracL: clamp(fracL, 0.08, 0.92) });
   return { grp, size: { w: w * 2, h: grp.userData.openHeight, d: h, foot: { w: w * 1.9, d: h * 1.02 } } };
 }
+function cardPairsUi() { const alt = $('cdPairs').value === 'alt'; $('cdFrontsRow').style.display = alt ? 'none' : ''; $('cdBackRow').style.display = alt ? 'none' : ''; }
+$('cdPairs').addEventListener('change', () => { cardPairsUi(); rebuildSoon(); });
 async function makeCards(my) {
   await ensureRenderer(); const w = +$('cdW').value || 63, h = +$('cdH').value || 88, r = +$('cdR').value || 3; const n = S.info.pages.length;
   const layout = $('cdLayout').value, scatter = layout === 'scatter';
-  const pages = parsePages($('cdFronts').value, n).slice(0, scatter ? 60 : 12); if (!pages.length) pages.push(0);
-  const px = Math.round(quality() / (scatter ? 3 : 2)); const bi = +$('cdBack').value;
-  const backC = bi >= 0 ? await P.renderRect(S.r, bi, pageRect(S.info, bi), px) : null; const cards = [];
-  for (const p of pages) { busy('Rendering card ' + (cards.length + 1) + ' of ' + pages.length); cards.push({ front: await P.renderRect(S.r, p, pageRect(S.info, p), px), back: backC }); }
+  const alt = $('cdPairs').value === 'alt', px = Math.round(quality() / (scatter ? 3 : 2)), cards = [], rr = i => P.renderRect(S.r, i, pageRect(S.info, i), px);
+  if (alt) { // front, back, front, back… in one PDF
+    const all = S.altPages || [...Array(n).keys()], cap = scatter ? 60 : 12;
+    for (let i = 0; i < all.length && cards.length < cap; i += 2) { busy('Rendering card ' + (cards.length + 1) + ' of ' + Math.min(cap, Math.ceil(all.length / 2))); cards.push({ front: await rr(all[i]), back: all[i + 1] !== undefined ? await rr(all[i + 1]) : null }); }
+  } else {
+    const pages = parsePages($('cdFronts').value, n).slice(0, scatter ? 60 : 12); if (!pages.length) pages.push(0); const bi = +$('cdBack').value;
+    const backC = bi >= 0 ? await rr(bi) : null;
+    for (const p of pages) { busy('Rendering card ' + (cards.length + 1) + ' of ' + pages.length); cards.push({ front: await rr(p), back: backC }); }
+  }
   if (scatter) {
     const total = Math.max(2, Math.min(60, +$('cdStackN').value || 12)), base = cards.slice(); cards.length = 0; for (let i = 0; i < total; i++) cards.push(base[i % base.length]);
     const A = Math.max(100, +$('cdArea').value || 450);
@@ -349,7 +356,7 @@ window.addEventListener('dragover', e => e.preventDefault()); window.addEventLis
 /* ---------------------------------------------------------------- upload spaces: one per part of each product */
 const SLOTS = {
   box: [{ id: 'front', label: 'Front' }, { id: 'back', label: 'Back' }, { id: 'left', label: 'Left side' }, { id: 'right', label: 'Right side' }, { id: 'top', label: 'Top' }, { id: 'bottom', label: 'Bottom' }],
-  cards: [{ id: 'fronts', label: 'Card fronts', multi: true }, { id: 'back', label: 'Card back' }],
+  cards: [{ id: 'fronts', label: 'Card fronts', multi: true }, { id: 'back', label: 'Card back' }, { id: 'both', label: 'Fronts + backs (one PDF)', multi: true, all: true }],
   booklet: [{ id: 'cover', label: 'Front cover' }, { id: 'pages', label: 'Inside pages', multi: true }, { id: 'bcover', label: 'Back cover' }],
   dice: [1, 2, 3, 4, 5, 6].map(n => ({ id: 'f' + n, label: 'Face ' + n })),
   board: [{ id: 'art', label: 'Board artwork' }],
@@ -384,17 +391,17 @@ async function setSlot(id, list) {
   files[id] = sl.multi ? (files[id] || []).concat(list) : [list[0]]; await applySlots();
 }
 function clearArt() {
-  const p = S.product; S.cache.clear(); S.info = null; S.r = null; S.rRaw = null; S.name = ''; S.built = false; S.diceFaces = null; if (p === 'box') S.box.faces = {};
+  const p = S.product; S.cache.clear(); S.info = null; S.r = null; S.rRaw = null; S.name = ''; S.built = false; S.diceFaces = null; S.altPages = null; if (p === 'box') S.box.faces = {};
   if (p === 'dice') $('dcPdf').value = 'pips'; if (p === 'tokens') $('tkArt').value = 'plain';
   syncRemove(); renderSlots(); if (p === 'box') renderFaceTable(); setProduct(p);
 }
-async function addFileAsPage(doc, f) {
+async function addFileAsPage(doc, f, all = false) {
   const L = window.PDFLib, bytes = new Uint8Array(await f.arrayBuffer());
-  if (isPdfFile(f)) { const src = await L.PDFDocument.load(bytes, { ignoreEncryption: true }); const [pg] = await doc.copyPages(src, [0]); doc.addPage(pg); return; }
+  if (isPdfFile(f)) { const src = await L.PDFDocument.load(bytes, { ignoreEncryption: true }); const idx = all ? src.getPageIndices() : [0]; for (const pg of await doc.copyPages(src, idx)) doc.addPage(pg); return idx.length; }
   let img = null;
   try { if (f.type === 'image/png' || /\.png$/i.test(f.name)) img = await doc.embedPng(bytes); else if (f.type === 'image/jpeg' || /\.jpe?g$/i.test(f.name)) img = await doc.embedJpg(bytes); } catch (e) { img = null; }
   if (!img) { const bmp = await createImageBitmap(f); const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0); const blob = await new Promise(r => c.toBlob(r, 'image/png')); img = await doc.embedPng(new Uint8Array(await blob.arrayBuffer())); }
-  const k = 72 / 300, pg = doc.addPage([img.width * k, img.height * k]); pg.drawImage(img, { x: 0, y: 0, width: img.width * k, height: img.height * k });
+  const k = 72 / 300, pg = doc.addPage([img.width * k, img.height * k]); pg.drawImage(img, { x: 0, y: 0, width: img.width * k, height: img.height * k }); return 1;
 }
 /* the images become the pages of one PDF, so everything else works exactly as it does for a PDF */
 async function applySlots() {
@@ -404,7 +411,7 @@ async function applySlots() {
   try {
     const doc = await window.PDFLib.PDFDocument.create(), map = {};
     for (const sl of list) for (const f of files[sl.id] || []) {
-      try { await addFileAsPage(doc, f); (map[sl.id] = map[sl.id] || []).push(doc.getPageCount() - 1); } catch (e) { console.warn(e); note('slotNote', 'Could not read ' + f.name, 'bad'); }
+      try { const k = await addFileAsPage(doc, f, sl.all); for (let i = k; i > 0; i--) (map[sl.id] = map[sl.id] || []).push(doc.getPageCount() - i); } catch (e) { console.warn(e); note('slotNote', 'Could not read ' + f.name, 'bad'); }
     }
     if (!doc.getPageCount()) { busy(''); return; }
     S.slotMap[p] = map; await loadFile(new File([await doc.save()], 'artwork.pdf', { type: 'application/pdf' }), true);
@@ -419,6 +426,8 @@ function assignFromSlots() {
     b.faces = faces; if (faces.front) { const f = mm(faces.front.rect), sw = (faces.front.rot || 0) % 180; b.h = round1(b.w * (sw ? f.w / f.h : f.h / f.w)); }
     writeDims(); renderFaceTable(); note('boxNote', faces.front ? '' : 'Add a front image to see your box.', faces.front ? '' : 'warn');
   } else if (p === 'cards') {
+    S.altPages = null; const both = map.both || []; if (both.length) { S.altPages = both; $('cdPairs').value = 'alt'; $('cdW').value = 63; $('cdH').value = round1(63 * ratio(both[0])); cardPairsUi(); return; }
+    $('cdPairs').value = 'list'; cardPairsUi();
     const fr = map.fronts || [], bk = (map.back || [])[0], fronts = fr.length ? fr : [bk !== undefined ? bk : 0];
     $('cdBack').value = bk !== undefined ? String(bk) : '-1'; $('cdFronts').value = fronts.map(i => i + 1).join(','); $('cdW').value = 63; $('cdH').value = round1(63 * ratio(fronts[0]));
   } else if (p === 'booklet') {

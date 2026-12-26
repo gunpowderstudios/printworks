@@ -1,5 +1,10 @@
 # Changelog
 
+## PrintWorks 2.24 — 2026-12-26
+
+### Added
+- **Cards from one PDF that goes front, back, front, back…** Drop it on the new "Fronts + backs (one PDF)" space in Cards, or choose "Front, back, front, back…" under Pages are when using a printer's PDF. Each card gets its own back. Up to 12 cards (60 when scattered).
+
 ## PrintWorks 2.23 — 2026-12-21
 
 ### Changed

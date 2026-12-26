@@ -146,8 +146,9 @@
 
       <div class="section" id="cardsSection" hidden>
         <div class="label">3 · Cards</div>
-        <div class="row"><label for="cdFronts">Front pages</label><input type="text" id="cdFronts" value="1-5" placeholder="e.g. 1-5, 9"></div>
-        <div class="row"><label for="cdBack">Back page</label><select id="cdBack"></select></div>
+        <div class="row"><label for="cdPairs">Pages are</label><select id="cdPairs"><option value="list">A list of fronts and one back</option><option value="alt">Front, back, front, back…</option></select></div>
+        <div class="row" id="cdFrontsRow"><label for="cdFronts">Front pages</label><input type="text" id="cdFronts" value="1-5" placeholder="e.g. 1-5, 9"></div>
+        <div class="row" id="cdBackRow"><label for="cdBack">Back page</label><select id="cdBack"></select></div>
         <div class="row"><label for="cdLayout">Layout</label><select id="cdLayout"><option value="fan">Fan</option><option value="spread">Laid out in a row</option><option value="stack">Neat stack</option><option value="scatter">Scattered on the table</option></select></div>
         <div class="row"><label for="cdStackN">Cards (stack / scatter)</label><input type="number" id="cdStackN" value="40" min="2" max="120"></div>
         <div class="row"><label for="cdArea">Scatter area mm</label><input type="number" id="cdArea" value="450" step="10" min="100"></div>
@@ -156,7 +157,7 @@
           <div><label for="cdH">Height mm</label><input type="number" id="cdH" step="0.5" value="88"></div>
           <div><label for="cdR">Corner mm</label><input type="number" id="cdR" step="0.5" value="3"></div>
         </div>
-        <p class="note">Each page listed becomes one card face (up to 12). A stack shows the first front on top. Scatter drops that many cards on the table using your pages in turn (up to 60 cards).</p>
+        <p class="note">Each page listed becomes one card face (up to 12). For a PDF that goes front, back, front, back…, drop it on "Fronts + backs" (or choose that under Pages are). A stack shows the first front on top. Scatter drops that many cards on the table using your pages in turn (up to 60 cards).</p>
       </div>
 
       <div class="section" id="diceSection" hidden>
@@ -306,6 +307,6 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/preflight.js"></script>
-<script type="module" src="js/world/world-app.js?v=2.23"></script>
+<script type="module" src="js/world/world-app.js?v=2.24"></script>
 </body>
 </html>
